@@ -28,7 +28,7 @@ global:
       # Container image registry and repository path
       registry: rg1acrpub.azurecr.io/docker/redpointglobal/releases
       # RPI version tag in format: <major.minor>.<year>-<MMDD>-<HHMM>
-      tag: 7.8.20261113.1905
+      tag: 7.8.20261126.947
       # Per-service image overrides. When set, the value is used verbatim instead of
       # {registry}/{service-name}:{tag}. Useful for flat registries (e.g., ECR with all images
       # in a single repo).
@@ -365,6 +365,9 @@ OpenIdProviders:
   enabled: false
   # Parameter name for ID token on logout
   logoutIdTokenParameter: id_token_hint
+  # Act as the matching RPI user when the provider manages its own users
+  # (supportsUserManagement: true)
+  matchNativeUsers: false
   # OpenID provider name
   name: Keycloak
   # Redirect URL after authentication
@@ -3413,17 +3416,6 @@ cdpcache:
 
 # Environment variables applied to every RPI application service. Name and value only.
 commonEnvVars: []
-
-# Reporting Service configuration (Sigma integration)
-reportingservice:
-  # Sigma Computing reporting integration
-  sigma:
-    # Sigma API URL
-    api_url: 'https://api.us.azure.sigmacomputing.com'
-    # Sigma client ID
-    client_id: 48dd1982ab835ff53177e9cbd7fb5608b1db8c56491a040f2f0843a3bfc6b440
-    # Enable Sigma reporting integration
-    enabled: false
 
 # Twilio Messaging service (opt-in) - outbound/inbound SMS. Requires PostgreSQL.
 twiliomessaging:

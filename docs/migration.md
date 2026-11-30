@@ -231,17 +231,34 @@ If your `overrides.yaml` sets any of the following, here is what changed and wha
 <td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere">Remove it</td>
 <td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere">No - ignored if left</td>
 </tr>
+<tr>
+<td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere"><code>reportingservice:</code><br><code>&nbsp;&nbsp;sigma</code></td>
+<td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere">Removed. Sigma reporting for Smart Activation is deprecated, so the chart no longer configures it, and the <code>CDP_SIGMA_Client_Secret</code> key is no longer read</td>
+<td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere">Remove the block, and remove <code>CDP_SIGMA_Client_Secret</code> from the shared Secret or vault</td>
+<td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere"><strong>Yes</strong>. The chart rejects the setting and the upgrade does not render</td>
+</tr>
 </tbody>
 </table>
 
 BigQuery `serviceAccount` connections keep working with no credential change: your `configMapName` and `keyName` still point at the same ConfigMap and data key, and `cloudIdentity.google` is unchanged. The chart now manages where the credential file is placed, which matters only if a process outside the chart reads that file directly (see step 2).
 
-1. Resolve any breaking rows from the table above that appear in your `overrides.yaml` (the RedpointAI vector search values).
+1. Resolve any breaking rows from the table above that appear in your `overrides.yaml` (the RedpointAI vector search values and `reportingservice`).
 2. If a process outside the chart reads the BigQuery credential file directly, update its path to `/app/google-creds/bigquery/<connection name>.json` (v7.7 used `/app/google-creds/<keyName>`). The chart already uses the new path.
 3. Apply the upgrade with your existing `helm upgrade` command and overrides file.
 4. Optionally, complete the non-breaking cleanup from the table above. This can be done before or after the upgrade.
 
 New v7.8 features (Cloud SQL IAM, BigQuery Workload Identity, Realtime geolocation, Interaction API password policy, per-tenant Realtime API address, LuxSci throughput controls) are opt-in and default off.
+
+</details>
+
+<details>
+<summary><strong style="font-size:1.25em;">Upgrading to a v7.8 Patch Release</strong></summary>
+
+If you already run v7.8, apply a patch release with your existing `helm upgrade` command and overrides file. One patch change needs an overrides edit first:
+
+| Setting | Change | Action | Breaking |
+|:---|:---|:---|:---|
+| `reportingservice` | Removed. Sigma reporting for Smart Activation is deprecated, so the chart no longer configures it, and `CDP_SIGMA_Client_Secret` is no longer read | Remove the block from your overrides, and remove `CDP_SIGMA_Client_Secret` from the shared Secret or vault | **Yes**. The chart rejects the setting and the upgrade does not render |
 
 </details>
 

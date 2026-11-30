@@ -100,6 +100,19 @@ Then apply:
 helm upgrade redpoint-rpi ./chart -f overrides.yaml -n redpoint-rpi
 ```
 
+### Users who also have an RPI user account
+
+When the provider manages its own users (`supportsUserManagement: true`), set `matchNativeUsers: true` to let a user who also has an RPI user account work in RPI as that RPI user. The setting applies to the Interaction API and the Integration API, and is ignored when `supportsUserManagement` is `false`.
+
+- A user is matched by user name, or by email address when the provider marks the email verified (`email_verified = true`). A user whose only link to an RPI user is an unverified email continues as the external user.
+- A matched user works with that RPI user's tenants, groups and permissions. An `rpi-cluster-admin` role from the provider still makes them a cluster administrator.
+- Users with no RPI user account continue to work as before.
+- A user who matches more than one RPI user, or whose RPI user is not approved, is refused.
+
+Before turning it on, check that each matching RPI user has the tenants and groups they need. A matched user no longer sees anything recorded under their identity provider identity: tenant memberships, groups, personal folder, alert registrations and followed files.
+
+Set it through Helm values. The 7.8 Deployment Service editor does not show it. RPI versions without this option ignore the setting.
+
 
 </details>
 

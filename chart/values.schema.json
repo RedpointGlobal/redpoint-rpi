@@ -4671,6 +4671,10 @@
         "supportsUserManagement": {
           "type": "boolean",
           "description": "Whether the provider supports user management"
+        },
+        "matchNativeUsers": {
+          "type": "boolean",
+          "description": "Act as the matching RPI user when the provider manages its own users (supportsUserManagement: true)"
         }
       }
     },
@@ -5171,32 +5175,6 @@
             "rollout",
             "StatefulSet"
           ]
-        }
-      }
-    },
-    "reportingservice": {
-      "type": "object",
-      "description": "Reporting Service configuration (Sigma integration)",
-      "additionalProperties": true,
-      "properties": {
-        "sigma": {
-          "type": "object",
-          "description": "Sigma Computing reporting integration",
-          "additionalProperties": true,
-          "properties": {
-            "enabled": {
-              "type": "boolean",
-              "description": "Enable Sigma reporting integration"
-            },
-            "api_url": {
-              "type": "string",
-              "description": "Sigma API URL"
-            },
-            "client_id": {
-              "type": "string",
-              "description": "Sigma client ID"
-            }
-          }
         }
       }
     },

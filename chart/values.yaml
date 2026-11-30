@@ -22,7 +22,7 @@ global:
     images:
       registry: rg1acrpub.azurecr.io/docker/redpointglobal/releases
       # RPI version: <major.minor>.<year>-<MMDD>-<HHMM>
-      tag: "7.8.20261113.1905"
+      tag: "7.8.20261126.947"
       imagePullPolicy: Always
       imagePullSecret:
         enabled: true
@@ -1053,6 +1053,8 @@ OpenIdProviders:
   # customScopes:
   #   - api://00000000-0000-0000-0000-000000000000/Interaction.Clients
   supportsUserManagement: false
+  # Act as the matching RPI user when the provider manages its own users (supportsUserManagement: true)
+  matchNativeUsers: false
 
 # ==========================
 # SMTP Settings
@@ -1284,14 +1286,6 @@ keycloak:
   username: admin@noemail.com
   database_name: keycloak
   realm_name: redpoint-mercury
-
-# Reporting Service
-reportingservice:
-  sigma:
-    enabled: false
-    api_url: https://api.us.azure.sigmacomputing.com
-    client_id: 48dd1982ab835ff53177e9cbd7fb5608b1db8c56491a040f2f0843a3bfc6b440
-    # Client secret: shared Secret key CDP_SIGMA_Client_Secret
 
 # Init Service (Smart Activation)
 initservice:
