@@ -880,45 +880,45 @@
         },
         "identitySettings": {
           "type": "object",
-          "description": "How a known visitor's profile is keyed once they identify themselves (querystring, cached attribute list, or Realtime cache offer).",
+          "description": "Visitor identity in the Realtime API. Applies when a request sets a visitor attribute.",
           "additionalProperties": true,
           "properties": {
             "masterKeyName": {
               "type": "string",
-              "description": "Principal key used to identify a known visitor's profile (e.g. CustomerKey). Blank keeps the RPI-assigned GUID (the variable is not emitted)."
+              "description": "Attribute that identifies a known visitor (e.g. CustomerKey). Case and spaces are ignored. Blank keeps visitors keyed by the RPI GUID."
             },
             "masterKeyAliases": {
               "type": "array",
-              "description": "Alternative names the master key may appear under (e.g. CK for CustomerKey)",
+              "description": "Other attribute names treated as the master key (case insensitive, e.g. CK). Ignored while masterKeyName is blank.",
               "items": {
                 "type": "string"
               }
             },
             "alternativeKeys": {
               "type": "array",
-              "description": "Additional keys that can also identify a visitor, linked to the master key via a querystring or a populated Realtime cache",
+              "description": "Secondary identifiers (e.g. Email). A key and value seen on two visitor IDs merges the two profiles.",
               "items": {
                 "type": "string"
               }
             },
             "mergeParameters": {
               "type": "boolean",
-              "description": "Merge querystring parameters into the visitor profile"
+              "description": "When two profiles merge, copy the other profile's parameters."
             },
             "mergeCALAttributes": {
               "type": "boolean",
-              "description": "Merge cached-attribute-list attributes into the visitor profile"
+              "description": "When two profiles merge, copy the cached attribute list values (newer value wins)."
             },
             "parameterMergeExclusions": {
               "type": "array",
-              "description": "Querystring parameter names to exclude from the merge",
+              "description": "Parameter names left out when two profiles merge.",
               "items": {
                 "type": "string"
               }
             },
             "calMergeExclusions": {
               "type": "array",
-              "description": "Cached-attribute-list attribute names to exclude from the merge",
+              "description": "Cached attribute list names left out when two profiles merge.",
               "items": {
                 "type": "string"
               }

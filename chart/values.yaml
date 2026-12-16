@@ -569,22 +569,23 @@ realtimeapi:
       pluginType: ""
       pluginSettings: []
 
-  # Identity settings: how a known visitor's profile is keyed once they identify
-  # themselves (via querystring, a cached attribute list, or a Realtime cache offer).
+  # Visitor identity in the Realtime API. Applies when a request sets a visitor attribute.
   identitySettings:
-    # Principal key used to identify a known visitor's profile. e.g. with
-    # masterKeyName "CustomerKey", ?CustomerKey=12345 keys the profile on
-    # CustomerKey=12345. Blank leaves the visitor keyed on the RPI-assigned GUID.
+    # Attribute that identifies a known visitor. With "CustomerKey", a request
+    # setting CustomerKey=12345 keys the profile on that value. Case and spaces
+    # are ignored. Blank keeps visitors keyed by the RPI GUID.
     masterKeyName: ""
-    # Alternative names the master key may appear under (e.g. "CK" for "CustomerKey").
+    # Other attribute names treated as the master key (case insensitive), e.g. "CK".
+    # Ignored while masterKeyName is blank.
     masterKeyAliases: []
-    # Additional keys that can also identify a visitor. Linked to the master key
-    # via a querystring carrying both, or a populated Realtime cache.
+    # Secondary identifiers, e.g. "Email". A key and value seen on two visitor IDs
+    # merges the two profiles.
     alternativeKeys: []
-    # Merge querystring parameters / cached-attribute-list attributes into the profile.
+    # When two profiles merge, copy the other profile's parameters.
     mergeParameters: true
+    # When two profiles merge, copy the cached attribute list values (newer value wins).
     mergeCALAttributes: true
-    # Parameter / CAL attribute names to exclude from the merge, e.g.:
+    # Parameter and cached attribute list names left out when two profiles merge, e.g.:
     #   parameterMergeExclusions:
     #     - utm_source
     parameterMergeExclusions: []

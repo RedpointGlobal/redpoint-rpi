@@ -2240,24 +2240,24 @@ realtimeapi:
       - '#'
       - '&'
       - '?'
-  # How a known visitor's profile is keyed once they identify themselves (querystring, cached
-  # attribute list, or Realtime cache offer).
+  # Visitor identity in the Realtime API. Applies when a request sets a visitor attribute.
   identitySettings:
-    # Additional keys that can also identify a visitor, linked to the master key via a
-    # querystring or a populated Realtime cache
+    # Secondary identifiers (e.g. Email). A key and value seen on two visitor IDs merges the
+    # two profiles.
     alternativeKeys: []
-    # Cached-attribute-list attribute names to exclude from the merge
+    # Cached attribute list names left out when two profiles merge.
     calMergeExclusions: []
-    # Alternative names the master key may appear under (e.g. CK for CustomerKey)
+    # Other attribute names treated as the master key (case insensitive, e.g. CK). Ignored
+    # while masterKeyName is blank.
     masterKeyAliases: []
-    # Principal key used to identify a known visitor's profile (e.g. CustomerKey). Blank keeps
-    # the RPI-assigned GUID (the variable is not emitted).
+    # Attribute that identifies a known visitor (e.g. CustomerKey). Case and spaces are
+    # ignored. Blank keeps visitors keyed by the RPI GUID.
     masterKeyName: ''
-    # Merge cached-attribute-list attributes into the visitor profile
+    # When two profiles merge, copy the cached attribute list values (newer value wins).
     mergeCALAttributes: true
-    # Merge querystring parameters into the visitor profile
+    # When two profiles merge, copy the other profile's parameters.
     mergeParameters: true
-    # Querystring parameter names to exclude from the merge
+    # Parameter names left out when two profiles merge.
     parameterMergeExclusions: []
   # Realtime API and Realtime Agent log levels.
   logging:
