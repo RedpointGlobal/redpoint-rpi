@@ -26,7 +26,7 @@ global:
     images:
       registry: rg1acrpub.azurecr.io/docker/redpointglobal/releases
       # RPI version: <major.minor>.<year>-<MMDD>-<HHMM>
-      tag: "7.9.20261211.858"
+      tag: "7.9.20261215.1533"
       imagePullPolicy: Always
       imagePullSecret:
         enabled: true

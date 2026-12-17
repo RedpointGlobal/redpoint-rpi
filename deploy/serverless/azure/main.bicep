@@ -24,7 +24,7 @@ param location string = deployment().location
 param environmentName string
 
 @description('RPI container image tag')
-param imageTag string = '7.9.20261211.858'
+param imageTag string = '7.9.20261215.1533'
 
 @description('Container registry (full path without image name)')
 param imageRegistry string = 'rg1acrpub.azurecr.io/docker/redpointglobal/releases'

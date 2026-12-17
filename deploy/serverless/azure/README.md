@@ -56,7 +56,7 @@ The `environmentName` parameter drives a deterministic hash that names all resou
 
 | Parameter | Required | Default | Description |
 |:----------|:---------|:--------|:------------|
-| `imageTag` | No | `7.9.20261211.858` | RPI container image tag |
+| `imageTag` | No | `7.9.20261215.1533` | RPI container image tag |
 | `imageRegistry` | No | `rg1acrpub.azurecr.io/docker/redpointglobal/releases` | Container registry path (without image name) |
 | `registryServer` | No | `rg1acrpub.azurecr.io` | Registry server hostname (used for authentication) |
 | `registryUsername` | No | | Registry pull username |

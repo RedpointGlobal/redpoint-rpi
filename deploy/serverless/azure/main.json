@@ -24,7 +24,7 @@
     },
     "imageTag": {
       "type": "string",
-      "defaultValue": "7.9.20261211.858",
+      "defaultValue": "7.9.20261215.1533",
       "metadata": {
         "description": "RPI container image tag"
       }
