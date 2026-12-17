@@ -1,17 +1,6 @@
 {{/*
-  Service Mesh Integration
-  Generates Server CRDs for Linkerd (or other supported mesh providers).
-  Each Server is optionally paired with an AuthorizationPolicy and
-  NetworkAuthentication to allow unmeshed (ingress) traffic.
-
-  serverDefaults provides shared settings (port, proxyProtocol, networks,
-  allowUnauthenticated) that apply to all servers. Per-server values override.
-
-  If podSelector is not set on a server entry, it is derived from the name
-  by looking for "rpi-<service>" in the name and setting
-  app.kubernetes.io/name: rpi-<service>.
-
-  Enabled via: serviceMesh.enabled: true
+Linkerd Server, AuthorizationPolicy and NetworkAuthentication per serviceMesh.servers entry.
+A server without podSelector selects the rpi-<service> named in it.
 */}}
 {{- if .Values.serviceMesh.enabled }}
 {{- if eq .Values.serviceMesh.provider "linkerd" }}

@@ -5,7 +5,7 @@
 {{- $name := printf "rpi-db-upgrade-%s" $tagSanitized -}}
 
 {{- if hasKey (.Values.databaseUpgrade | default dict) "image" }}
-{{- fail "databaseUpgrade.image is not configurable. The net-utils image resolves through the canonical rpi.image helper. To override, set global.deployment.images.overrides.net-utils (full URI) or global.deployment.images.nameOverrides.net-utils (registry stays, basename changes)." }}
+{{- fail "databaseUpgrade.image is not configurable. Set global.deployment.images.overrides.net-utils (full URI) or global.deployment.images.nameOverrides.net-utils (image name)." }}
 {{- end }}
 
 {{- if $cfg.enabled }}
@@ -22,8 +22,10 @@ metadata:
     {{- toYaml . | nindent 4 }}
     {{- end }}
   annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-delete-policy: before-hook-creation
     argocd.argoproj.io/hook: PostSync
-    argocd.argoproj.io/hook-delete-policy: HookSucceeded BeforeHookCreation
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
     {{- with .Values.customAnnotations }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
@@ -70,44 +72,21 @@ spec:
         - -c
         - |
           set -e
-
           HEALTH_URL="http://{{ $cfg.deploymentapiHost }}:{{ $cfg.deploymentapiPort }}{{ $cfg.healthPath }}"
           UPGRADE_URL="http://{{ $cfg.deploymentapiHost }}:{{ $cfg.deploymentapiPort }}{{ $cfg.upgradePath }}?waitTimeoutSeconds={{ $cfg.waitTimeoutSeconds }}"
 
-          echo "Waiting for rpi-deploymentapi to become ready..."
-          WAITED=0
-          while true; do
-            CODE=$(curl -s -o /dev/null -w '%{http_code}' --connect-timeout 5 --max-time 10 "${HEALTH_URL}" 2>/dev/null || echo "000")
-            if [ "${CODE}" = "200" ]; then
-              echo "rpi-deploymentapi is ready"
-              break
-            fi
-            WAITED=$((WAITED + {{ $cfg.pollIntervalSeconds }}))
-            if [ "${WAITED}" -ge {{ $cfg.maxReadyWaitSeconds }} ]; then
-              echo "ERROR: rpi-deploymentapi not ready after ${WAITED}s (HTTP ${CODE})"
-              exit 1
-            fi
-            echo "Not ready yet (HTTP ${CODE}), retrying in {{ $cfg.pollIntervalSeconds }}s..."
-            sleep {{ $cfg.pollIntervalSeconds }}
-          done
+          curl -sf -o /dev/null --max-time 10 --retry-connrefused \
+            --retry {{ div (int $cfg.maxReadyWaitSeconds) (int $cfg.pollIntervalSeconds) }} --retry-delay {{ $cfg.pollIntervalSeconds }} "${HEALTH_URL}"
 
-          echo "Calling upgrade endpoint..."
-          RESPONSE=$(curl -s -w '\n%{http_code}' --connect-timeout 10 --max-time $(( {{ $cfg.waitTimeoutSeconds }} + 60 )) \
-            -H 'accept: text/plain' "${UPGRADE_URL}" 2>/dev/null || echo "000")
-          CODE=$(echo "${RESPONSE}" | tail -1)
-          BODY=$(echo "${RESPONSE}" | sed '$d')
-
+          BODY=$(curl -s --max-time {{ add (int $cfg.waitTimeoutSeconds) 60 }} -H 'accept: text/plain' "${UPGRADE_URL}" || true)
           echo "${BODY}"
 
-          if [ "${CODE}" -lt 200 ] || [ "${CODE}" -ge 300 ]; then
-            STATUS="FAILED"
-          elif echo "${BODY}" | grep -q '"LastRunComplete"' && echo "${BODY}" | grep -q 'Upgrade Complete'; then
-            STATUS="SUCCESS"
-          else
-            STATUS="FAILED"
+          STATUS=FAILED
+          if echo "${BODY}" | grep -q '"LastRunComplete"' && echo "${BODY}" | grep -q 'Upgrade Complete'; then
+            STATUS=SUCCESS
           fi
-
           {{- if $cfg.notification.enabled }}
+
           cat > /tmp/email.txt << MAIL
           From: {{ .Values.SMTPSettings.SMTP_SenderAddress }}
           To: {{ $cfg.notification.recipientEmail }}
@@ -121,22 +100,17 @@ spec:
           ${BODY}
           MAIL
 
-          SMTP_URL="{{ if .Values.SMTPSettings.EnableSSL }}smtps{{ else }}smtp{{ end }}://{{ .Values.SMTPSettings.SMTP_Address }}:{{ .Values.SMTPSettings.SMTP_Port }}"
-          curl -s --url "${SMTP_URL}" \
+          curl -s --url "{{ if .Values.SMTPSettings.EnableSSL }}smtps{{ else }}smtp{{ end }}://{{ .Values.SMTPSettings.SMTP_Address }}:{{ .Values.SMTPSettings.SMTP_Port }}" \
             --mail-from "{{ .Values.SMTPSettings.SMTP_SenderAddress }}" \
             --mail-rcpt "{{ $cfg.notification.recipientEmail }}" \
             {{- if .Values.SMTPSettings.UseCredentials }}
             --user "{{ .Values.SMTPSettings.SMTP_Username }}:${SMTP_PASSWORD}" \
             {{- end }}
-            --upload-file /tmp/email.txt || echo "WARNING: Failed to send notification email"
+            --upload-file /tmp/email.txt || echo "Notification email was not sent"
           {{- end }}
 
-          if [ "${STATUS}" = "SUCCESS" ]; then
-            echo "Database upgrade completed successfully"
-          else
-            echo "Database upgrade failed"
-            exit 1
-          fi
+          echo "Database upgrade ${STATUS}"
+          [ "${STATUS}" = SUCCESS ]
         resources:
           requests:
             cpu: {{ $cfg.resources.requests.cpu }}

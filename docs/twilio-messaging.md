@@ -18,10 +18,43 @@ A Kubernetes administrator deploys the service. A network administrator publishe
 |---|---|
 | Twilio account | The account SID and auth token |
 | PostgreSQL | The operational server when it is PostgreSQL, or a separate server from the one hosting the operational databases. SQL Server is not supported. With `sdk` secrets, use a separate server. Run the installer's `bootstrap` command once per environment to create the database and role |
-| Messaging | Azure Event Hubs, AWS SQS and SNS, or GCP Pub/Sub. Names are in the [values reference](values_reference.yaml). On AWS, subscribe each queue to its topic with raw message delivery on |
+| Messaging | Azure Event Hubs, AWS SQS and SNS, or GCP Pub/Sub. Names are in the [values reference](values_reference.yaml). On AWS, wire the topics to the queues as described below |
 | Identity | `cloudIdentity.enabled: true`. Grant this service and the Execution Service read and write on the transport. With `sdk` secrets, also let this service read its secret in the vault |
 
 On AKS, add a federated credential for the `rpi-twiliomessaging` service account. The installer uses the same one. A new credential takes a few minutes to work.
+
+**On AWS, wire the topics to the queues.** The service publishes each event to one of two SNS topics, tagged with an `event-type` message attribute. Subscribe each queue to its topic with raw message delivery on and a filter policy on that attribute. Nothing reaches a queue that is not subscribed.
+
+| Queue | Topic | `event-type` |
+|---|---|---|
+| `twiliomessaging.sqs.outputDeliveryStatusQueueUrl` | `twiliomessaging.sqs.outputInternalTopicArn` | `delivery-status` |
+| `twiliomessaging.sqs.outputLinkClickQueueUrl` | `twiliomessaging.sqs.outputInternalTopicArn` | `link-click` |
+| `twiliomessaging.sqs.outputInboundMessageQueueUrl` | `twiliomessaging.sqs.outputInternalTopicArn` | `inbound-message` |
+| `twiliomessaging.twilioPlugin.sqs.outputSendResultQueueUrl` | `twiliomessaging.sqs.outputTopicArn` | `send-result` |
+| `twiliomessaging.twilioPlugin.sqs.outputDeliveryStatusQueueUrl` | `twiliomessaging.sqs.outputTopicArn` | `delivery-status` |
+| `twiliomessaging.twilioPlugin.sqs.outputLinkClickQueueUrl` | `twiliomessaging.sqs.outputTopicArn` | `link-click` |
+| `twiliomessaging.twilioPlugin.sqs.outputInboundMessageQueueUrl` | `twiliomessaging.sqs.outputTopicArn` | `inbound-message` |
+
+The filter values are fixed, whatever the queues are called. For each row:
+
+```bash
+aws sns subscribe --topic-arn <topic-arn> --protocol sqs --notification-endpoint <queue-arn> \
+  --attributes '{"RawMessageDelivery":"true","FilterPolicyScope":"MessageAttributes","FilterPolicy":"{\"event-type\":[\"<event-type>\"]}"}'
+```
+
+Then add this statement to the queue's access policy, keeping the statements already there:
+
+```json
+{
+  "Effect": "Allow",
+  "Principal": { "Service": "sns.amazonaws.com" },
+  "Action": "sqs:SendMessage",
+  "Resource": "<queue-arn>",
+  "Condition": { "ArnEquals": { "aws:SourceArn": "<topic-arn>" } }
+}
+```
+
+The role behind `cloudIdentity` needs `sns:Publish` and `sns:GetTopicAttributes` on both topics, and send, receive and delete on the queues. Its trust policy must accept the `rpi-twiliomessaging` and `rpi-executionservice` service accounts.
 
 ### 2. Enable the service
 
@@ -40,6 +73,8 @@ ingress:
 ```
 
 With a PostgreSQL server separate from the one hosting the operational databases, also set `postgres.reuseOperational: false`, `postgres.host` and `postgres.username`. With your own Redis, set `redisSettings.type: external` and `redisSettings.hostname`.
+
+The schema installer runs in the pod before the service starts. Each upgrade stops the service before the new version starts. With `type: rollout`, an upgrade that changes the schema waits until the previous version is scaled to zero.
 
 ### 3. Add the secrets
 
@@ -81,9 +116,11 @@ Give the RPI administrators these addresses to set in Twilio:
 | `helm upgrade` fails naming a value | Set the value named in the message |
 | With `sdk` secrets the pod exits with `Value cannot be null. (Parameter 'name')` | The image is too old to read the vault. Use a current Twilio Messaging image |
 | `ClientAssertionCredential authentication failed` or `AADSTS700213` | Add a federated credential for `rpi-twiliomessaging`. Wait a few minutes, then restart |
-| The pod never becomes ready on AWS | A queue is set as an ARN. Use the queue URL |
+| The pod never becomes ready on AWS | A queue is set as an ARN. Use the queue URL. Or the role cannot read a topic: grant `sns:GetTopicAttributes` |
+| On AWS, SMS is sent but RPI never sees delivery statuses, clicks or replies | A queue is not subscribed to its topic, or its access policy does not let SNS send. Check the topic and queue table in step 1 |
 | The pod logs an authorization error on a topic or queue | Grant the identity access to the resource named in the log |
-| The pod stays not ready after an upgrade | Read the `rpi-twiliomessaging-installer` Job log |
+| The pod stays in `Init` after an upgrade | Read the installer log: `kubectl logs deploy/rpi-twiliomessaging -c rpi-twiliomessaging-installer -n <namespace>` |
+| The installer refuses because sessions are still connected | Stop the previous version of `rpi-twiliomessaging`. The pod retries on its own |
 
 </details>
 

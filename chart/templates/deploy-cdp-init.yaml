@@ -8,6 +8,10 @@
 {{- $ingCfg := fromYaml (include "rpi.merged.ingress" .) -}}
 {{- $name := "cdp-init" -}}
 
+{{- if and .Values.smartActivation.enabled .Values.integrationapi.enableOAuth (not .Values.integrationapi.oauthClientId) -}}
+{{- fail "integrationapi.oauthClientId is required when integrationapi.enableOAuth is true" -}}
+{{- end -}}
+
 {{- if .Values.smartActivation.enabled }}
 {{- if ne (.Values.cloudIdentity.serviceAccount.mode | default "per-service") "shared" }}
 apiVersion: v1
@@ -202,6 +206,17 @@ spec:
         - containerPort: 8080 
         {{- include "rpi.container.securityContext" (dict "sc" $cfg.securityContext) | nindent 8 }}
         env: 
+        {{- if .Values.integrationapi.enableOAuth }}
+        - name: RPI_INTEGRATION_API_OAUTH_CLIENT_ID
+          value: {{ .Values.integrationapi.oauthClientId | quote }}
+        {{- if not (eq .Values.secretsManagement.provider "sdk") }}
+        - name: RPI_INTEGRATION_API_OAUTH_CLIENT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "rpi.secrets.secretName" . | quote }}
+              key: RPI_IntegrationAPI_OAuth_ClientSecret
+        {{- end }}
+        {{- end }}
         {{- if .Values.global.deployment.podTimezone }}
         - name: TZ
           value: {{ .Values.global.deployment.podTimezone | quote }}
@@ -213,6 +228,10 @@ spec:
           value: "cdp-socketio"
         - name: SOCKETIO_PORT
           value: {{ $sioCfg.service.port | quote }}
+        - name: DCC_INIT_BASE_URL
+          value: "http://cdp-init"
+        - name: AUTH_BASE_URL
+          value: http://cdp-authservice
         {{- if not (eq .Values.secretsManagement.provider "sdk") }}
         - name: RPI_SHARED_USER
           value: {{ $intCfg.username | quote }}
@@ -266,10 +285,12 @@ spec:
           value: {{ .Values.SMTPSettings.SMTP_Port | quote }}
         - name: SMTP_PROTOCOL
           value: SMTP
+        - name: SMTP_FROM
+          value: {{ .Values.SMTPSettings.SMTP_SenderAddress | quote }}
         - name: SSO_ENABLED
           value: {{ $cfg.sso_enabled | quote }}
         - name: KEYCLOAK_HOST
-          value: {{ $kcCfg.hostname | quote }}
+          value: "cdp-keycloak"
         - name: KEYCLOAK_PORT
           value: {{ $kcCfg.service.port | quote }}
         - name: KEYCLOAK_ADMIN_USER

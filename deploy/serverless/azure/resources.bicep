@@ -1,5 +1,5 @@
 // ============================================================
-// RPI v7.7 - Azure Container Apps Resources Module
+// RPI v7 - Azure Container Apps Resources Module
 // ============================================================
 // This module is called from main.bicep. Do not deploy directly.
 // ============================================================
@@ -647,7 +647,6 @@ var sharedEnv = [
   // Database configuration (non-secret)
   { name: 'ClusterEnvironment__OperationalDatabase__DatabaseType', value: databaseTypeValue }
   { name: 'ClusterEnvironment__OperationalDatabase__ConnectionSettings__IsUsingCredentials', value: 'true' }
-  { name: 'ClusterEnvironment__OperationalDatabase__ConnectionSettings__DatabaseSchema', value: 'dbo' }
   { name: 'ClusterEnvironment__OperationalDatabase__ConnectionSettings__SQLServerSettings__Encrypt', value: 'true' }
   { name: 'ClusterEnvironment__OperationalDatabase__ConnectionSettings__SQLServerSettings__TrustServerCertificate', value: 'true' }
   // Cloud identity (managed identity on Container Apps)

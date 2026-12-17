@@ -200,6 +200,17 @@ spec:
         - containerPort: 8080 
         {{- include "rpi.container.securityContext" (dict "sc" $cfg.securityContext) | nindent 8 }}
         env: 
+        {{- if .Values.integrationapi.enableOAuth }}
+        - name: RPI_INTEGRATION_API_OAUTH_CLIENT_ID
+          value: {{ .Values.integrationapi.oauthClientId | quote }}
+        {{- if not (eq .Values.secretsManagement.provider "sdk") }}
+        - name: RPI_INTEGRATION_API_OAUTH_CLIENT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "rpi.secrets.secretName" . | quote }}
+              key: RPI_IntegrationAPI_OAuth_ClientSecret
+        {{- end }}
+        {{- end }}
         {{- if .Values.global.deployment.podTimezone }}
         - name: TZ
           value: {{ .Values.global.deployment.podTimezone | quote }}
@@ -213,6 +224,8 @@ spec:
           value: "cdp-socketio"
         - name: SOCKETIO_PORT
           value: {{ $sioCfg.service.port | quote }}
+        - name: DCC_INIT_BASE_URL
+          value: "http://cdp-init"
         {{- if not (eq .Values.secretsManagement.provider "sdk") }}
         - name: MONGODB_CONNECTION_STRING
           valueFrom:

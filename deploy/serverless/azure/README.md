@@ -1,4 +1,4 @@
-# RPI v7.7 - Azure Container Apps (Serverless)
+# RPI v7 - Azure Container Apps (Serverless)
 
 Deploy the full Redpoint Interaction (RPI) stack on Azure Container Apps without managing a Kubernetes cluster. This template mirrors the same service architecture as the Helm chart but uses Azure-native serverless infrastructure.
 
@@ -56,7 +56,7 @@ The `environmentName` parameter drives a deterministic hash that names all resou
 
 | Parameter | Required | Default | Description |
 |:----------|:---------|:--------|:------------|
-| `imageTag` | No | `7.8.20261215.1238` | RPI container image tag |
+| `imageTag` | No | `7.9.20261211.858` | RPI container image tag |
 | `imageRegistry` | No | `rg1acrpub.azurecr.io/docker/redpointglobal/releases` | Container registry path (without image name) |
 | `registryServer` | No | `rg1acrpub.azurecr.io` | Registry server hostname (used for authentication) |
 | `registryUsername` | No | | Registry pull username |

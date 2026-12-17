@@ -202,6 +202,17 @@ spec:
         - containerPort: 8080 
         {{- include "rpi.container.securityContext" (dict "sc" $cfg.securityContext) | nindent 8 }}
         env:
+        {{- if .Values.integrationapi.enableOAuth }}
+        - name: RPI_INTEGRATION_API_OAUTH_CLIENT_ID
+          value: {{ .Values.integrationapi.oauthClientId | quote }}
+        {{- if not (eq .Values.secretsManagement.provider "sdk") }}
+        - name: RPI_INTEGRATION_API_OAUTH_CLIENT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "rpi.secrets.secretName" . | quote }}
+              key: RPI_IntegrationAPI_OAuth_ClientSecret
+        {{- end }}
+        {{- end }}
         {{- if .Values.global.deployment.podTimezone }}
         - name: TZ
           value: {{ .Values.global.deployment.podTimezone | quote }}
@@ -212,7 +223,11 @@ spec:
         - name: SOCKETIO_PORT
           value: {{ $sioCfg.service.port | quote }}
         - name: LOG_LEVEL
-          value: {{ $cfg.logging.verbosity | quote }} 
+          value: {{ $cfg.logging.verbosity | quote }}
+        - name: DCC_INIT_BASE_URL
+          value: "http://cdp-init"
+        - name: AUTH_BASE_URL
+          value: http://cdp-authservice
         {{- if not (eq .Values.secretsManagement.provider "sdk") }}
         - name: RPI_SHARED_USER
           value: {{ $intCfg.username | quote }}
@@ -266,10 +281,12 @@ spec:
           value: {{ .Values.SMTPSettings.SMTP_Port | quote }}
         - name: SMTP_PROTOCOL
           value: SMTP
+        - name: SMTP_FROM
+          value: {{ .Values.SMTPSettings.SMTP_SenderAddress | quote }}
         - name: SSO_ENABLED
           value: {{ $cfg.sso_enabled | quote }}
         - name: KEYCLOAK_HOST
-          value: {{ $kcCfg.hostname | quote }}
+          value: "cdp-keycloak"
         - name: KEYCLOAK_PORT
           value: {{ $kcCfg.service.port | quote }}
         - name: KEYCLOAK_ADMIN_USER
@@ -278,10 +295,6 @@ spec:
           value: {{ .Values.initservice.database.operational.name | quote }}
         - name: IS_DCC_INIT
           value: "false"
-        - name: RABBITMQ_ENABLED
-          value: 'true'
-        - name: MESSAGEQ_HOST
-          value: "cdp-messageq-0.cdp-messageq.{{ .Release.Namespace }}.svc.cluster.local"
         - name: API_BASE_URL
           value: "https://{{ include "rpi.ingress.fqdn" (dict "host" $ingCfg.hosts.smartactivation "domain" $ingCfg.domain) }}"
         {{- with (include "rpi.cloudidentity.envvars" . | trim) }}{{- . | nindent 8 }}{{- end }}

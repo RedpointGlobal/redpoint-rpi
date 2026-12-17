@@ -9,10 +9,10 @@ This chart deploys RPI on Kubernetes using Helm.
 
 ## Choose Your Path
 
-| | New Installation | Upgrading from v7.7 | AI-Assisted |
+| | New Installation | Upgrading from v7.8 | AI-Assisted |
 |:---|:---|:---|:---|
-| **Guide** | [Greenfield Installation](docs/greenfield.md) | [Upgrade Guide](docs/migration.md) | [Helm Assistant](docs/readme-mcp.md) |
-| **When to use** | New cluster, databases, cache, and queue providers | Existing v7.7 deployment with existing infrastructure | Any scenario. Validates configs, generates overrides, diagnoses issues, and answers questions in plain English |
+| **Guide** | [Greenfield Installation](docs/greenfield.md) | [Upgrade Guide](docs/migration.md) | [Helm Assistant](docs/helm-mcp.md) |
+| **When to use** | New cluster, databases, cache, and queue providers | Existing v7.8 deployment with existing infrastructure | Any scenario. Validates configs, generates overrides, diagnoses issues, and answers questions in plain English |
 | **Databases** | Created from scratch | Existing databases are reused | Generates the correct database configuration for your platform |
 
 ---
@@ -28,8 +28,11 @@ This chart deploys RPI on Kubernetes using Helm.
 | [Google&nbsp;Cloud&nbsp;SQL&nbsp;(IAM)](docs/google-cloud-sql-iam.md) | PostgreSQL with passwordless IAM |
 | [RPI Helm CLI](docs/readme-cli.md) | Pre-flight checks, secrets generation, deployment, troubleshooting |
 | [Custom Plugins](docs/plugins.md) | Realtime API plugins: decision, event, form, visitor profile, geolocation |
-| [Twilio Messaging](docs/twilio-messaging.md) | Opt-in SMS service |
 | [Redpoint AI](docs/redpoint-ai.md) | Natural-language basic selection rules - Azure OpenAI, AI Search, Blob Storage |
+| [RPI MCP Server](docs/rpi-mcp-server.md) | Opt-in MCP tool server for AI clients - sign-in setup and client connection |
+| [Twilio Messaging](docs/twilio-messaging.md) | Opt-in SMS service |
+| [LuxSci](docs/luxsci.md) | Opt-in email service - PostgreSQL store, SFTP reports, Event Hubs/SQS/Pub-Sub transport |
+| [Rebrandly](docs/rebrandly.md) | Opt-in link shortening service - Redis cache |
 | [Automation](docs/readme-terraform.md) | CI/CD, vault setup, ArgoCD, Flux |
 
 ## Resources
@@ -39,4 +42,4 @@ This chart deploys RPI on Kubernetes using Helm.
 - [www.redpointglobal.com](https://www.redpointglobal.com)
 
 ---
-<sub>Redpoint Interaction v7.8 | [Helm Assistant](https://rpi-helm-assistant.redpointcdp.com) | [Support](mailto:support@redpointglobal.com) | [redpointglobal.com](https://www.redpointglobal.com)</sub>
+<sub>Redpoint Interaction v7.9 | [Helm Assistant](https://rpi-helm-assistant.redpointcdp.com) | [Support](mailto:support@redpointglobal.com) | [redpointglobal.com](https://www.redpointglobal.com)</sub>

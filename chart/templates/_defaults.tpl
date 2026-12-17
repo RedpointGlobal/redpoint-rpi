@@ -1,20 +1,8 @@
 {{/*
 ============================================================
-  INTERNAL DEFAULTS - _defaults.tpl
+  INTERNAL DEFAULTS
 ============================================================
-  Chart-managed defaults that users should NOT edit directly.
-  Override any value directly in your overrides file under
-  the matching top-level key (e.g., realtimeapi:, ingress:).
-
-  This file defines the default YAML per component; _helpers.tpl merges
-  it with your overrides, and your overrides win.
-
-  Sections:
-    1. Cross-cutting defaults (probes, security, topology, ingress)
-    2. RPI core services (.NET)
-    3. Supporting services (Rebrandly, diagnostics)
-    4. Smart Activation services (Java)
-    5. Utility jobs
+  Chart-managed defaults. Not an operator-facing surface.
 ============================================================
 */}}
 
@@ -89,7 +77,9 @@ whenUnsatisfiable: ScheduleAnyway
 
 {{/* ------ Network Policy ------ */}}
 {{- define "rpi.defaults.networkPolicy" -}}
+restrictRpiEgress: false
 allowDNS: true
+additionalEgressPorts: []
 {{- end -}}
 
 {{/* ------ Ingress ------ */}}
@@ -97,7 +87,7 @@ allowDNS: true
 className: {{ .Release.Namespace }}
 internalImageOverride:
   enabled: false
-  image: registry.k8s.io/ingress-nginx/controller:v1.14.3@sha256:82917be97c0939f6ada1717bb39aa7e66c229d6cfb10dcfc8f1bd42f9efe0f81
+  image: registry.k8s.io/ingress-nginx/controller:v1.15.1@sha256:594ceea76b01c592858f803f9ff4d2cb40542cae2060410b2c95f75907d659e1
 service:
   port: 80
 {{- end -}}
@@ -167,6 +157,8 @@ SaveProfilePostDecisionResponse: false
 CachedAttributeLoadTimeoutMS: 0
 MessageHistoryProfileRecordLimit: 100
 MessageHistoryDaysInProfile: 365
+DecisionHistoryProfileRecordLimit: 200
+DecisionHistoryDaysInProfile: 365
 MaxNoEventMetadataInstances: 100
 NoMinsCacheSelectionResults: 60
 NoMinsCacheRecommendResults: 60
@@ -390,7 +382,10 @@ service:
 customMetrics:
   enabled: false
   prometheus_scrape: false
-terminationGracePeriodSeconds: 120
+terminationGracePeriodSeconds: 420
+shutdown:
+  drainSeconds: 0
+  stopTimeoutSeconds: 400
 logging:
   default: Error
   database: Error
@@ -399,12 +394,6 @@ logging:
   Console: Error
   microsoft: Warning
   microsoftHostingLifetime: Warning
-  newRelic:
-    enabled: false
-    httpsEndpoint: "https://log-api.newrelic.com/log/v1"
-    logLevelDefault: Information
-    rpiTrace: Error
-    rpiError: Information
   loggly:
     enabled: false
     httpsEndpoint: "https://logs-01.loggly.com"
@@ -442,7 +431,7 @@ autoscaling:
           type: Percent
           value: 50
           periodSeconds: 60
-    terminationGracePeriodSeconds: 120
+    terminationGracePeriodSeconds: 420
 podDisruptionBudget:
   enabled: false
   minAvailable: 1
@@ -452,7 +441,6 @@ jobExecution:
   auditTaskEvents: true
   maxThreadsPerExecutionService: 100
   executionShutdownWaitForActivity: "00:08:00"
-  overrideCustomSQLReservedWords: false
   maxSmartAssetInstancesForOfferReporting: "100000"
   rpdmOApiPrefixUri: /v1/
   rpdmOApiRequestTimeout: "200"
@@ -508,6 +496,9 @@ mercury:
   enabled: false
   address: ""
   username: ""
+plugins:
+  googleAds:
+    enabled: false
 extraEnvs:
   - name: Plugins__LuxSci__IsSandboxMode
     enabled: false
@@ -567,11 +558,11 @@ customMetrics:
   enabled: false
   prometheus_scrape: false
 terminationGracePeriodSeconds: 120
-productUpdateFeed:
-  enabled: true
-  url: https://www.redpointglobal.com/feed/productfeed
 accessTokenLifetimeSeconds: 3600
 refreshTokenLifetimeSeconds: 36000
+mcpAuthorization:
+  resources: []
+  redirectUris: []
 operationalDatabase:
   maxRetryCount: 12
   maxRetryDelay: "00:01:00"
@@ -610,12 +601,6 @@ logging:
   Console: Error
   microsoft: Warning
   microsoftHostingLifetime: Warning
-  newRelic:
-    enabled: false
-    httpsEndpoint: "https://log-api.newrelic.com/log/v1"
-    logLevelDefault: Information
-    rpiTrace: Error
-    rpiError: Information
   loggly:
     enabled: false
     httpsEndpoint: "https://logs-01.loggly.com"
@@ -720,12 +705,6 @@ logging:
   Console: Error
   microsoft: Warning
   microsoftHostingLifetime: Warning
-  newRelic:
-    enabled: false
-    httpsEndpoint: "https://log-api.newrelic.com/log/v1"
-    logLevelDefault: Information
-    rpiTrace: Error
-    rpiError: Information
   loggly:
     enabled: false
     httpsEndpoint: "https://logs-01.loggly.com"
@@ -861,12 +840,6 @@ logging:
   Console: Error
   microsoft: Warning
   microsoftHostingLifetime: Warning
-  newRelic:
-    enabled: false
-    httpsEndpoint: "https://log-api.newrelic.com/log/v1"
-    logLevelDefault: Information
-    rpiTrace: Error
-    rpiError: Information
   loggly:
     enabled: false
     httpsEndpoint: "https://logs-01.loggly.com"
@@ -977,8 +950,7 @@ pubsub:
   outputInboundMessageSubscriptionId: twilio-messaging-output-internal-inbound-reply
 installer:
   enabled: true
-  backoffLimit: 3
-  activeDeadlineSeconds: 900
+  sessionDrainSeconds: 60
   resources:
     requests:
       cpu: 50m
@@ -1008,6 +980,63 @@ batchIngestion:
 batchCompletion:
   pollIntervalSeconds: 60
   completionThresholdHours: 12
+terminationGracePeriodSeconds: 120
+logging:
+  default: Information
+  aspNetCore: Warning
+resources:
+  enabled: true
+{{- end -}}
+
+{{/* ------ LuxSci ------ */}}
+{{- define "rpi.defaults.luxsci" -}}
+podAnnotations: {}
+podLabels: {}
+type: deployment
+rollout:
+  autoPromotionEnabled: true
+  revisionHistoryLimit: 3
+enableProbes: true
+serviceAccount:
+  enabled: true
+service:
+  port: 80
+postgres:
+  host: ""
+  port: 5432
+  username: ""
+  maxPoolSize: 20
+  minPoolSize: 2
+rds:
+  region: us-east-1
+pubsub:
+  inputTopicId: luxsci-input
+  inputSubscriptionId: luxsci-input
+  outputTopicId: luxsci-output
+installer:
+  enabled: true
+  sessionDrainSeconds: 60
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      memory: 512Mi
+luxsciPlugin:
+  eventHubs:
+    sendResultConsumerGroup: luxsci-output-send-result
+    deliveryConsumerGroup: luxsci-output-delivery
+    engagementConsumerGroup: luxsci-output-engagement
+    dispositionConsumerGroup: luxsci-output-disposition
+    suppressionConsumerGroup: luxsci-output-suppression
+    checkpointing:
+      blobContainerName: rpi-luxsci-checkpoints
+  pubsub:
+    outputSendResultSubscriptionId: luxsci-output-send-result
+    outputDeliverySubscriptionId: luxsci-output-delivery
+    outputEngagementSubscriptionId: luxsci-output-engagement
+    outputDispositionSubscriptionId: luxsci-output-disposition
+    outputSuppressionSubscriptionId: luxsci-output-suppression
 terminationGracePeriodSeconds: 120
 logging:
   default: Information
@@ -1113,28 +1142,6 @@ securityContext:
 podDisruptionBudget:
   enabled: false
   minAvailable: 1
-{{- end -}}
-
-{{/* ------ Message Queue ------ */}}
-{{- define "rpi.defaults.messageq" -}}
-port: 5672
-securityContext:
-  enabled: true
-  runAsUser: 7777
-  runAsGroup: 7777
-  fsGroup: 7777
-  runAsNonRoot: true
-  readOnlyRootFilesystem: true
-  privileged: false
-  appArmorProfile: ""
-  allowPrivilegeEscalation: false
-  capabilities:
-    drop: ["ALL"]
-podDisruptionBudget:
-  enabled: false
-  minAvailable: 1
-volumeClaimTemplates:
-  storage: 100Gi
 {{- end -}}
 
 {{/* ------ Maintenance Service ------ */}}
@@ -1318,4 +1325,24 @@ resources:
     cpu: 200m
     memory: 128Mi
 {{- end -}}
+
+{{/* ------ RPI MCP Server ------ */}}
+{{- define "rpi.defaults.rpimcpserver" -}}
+serviceAccount:
+  enabled: true
+replicaCount: 1
+service:
+  port: 3002
+terminationGracePeriodSeconds: 240
+securityContext:
+  runAsUser: 7777
+  runAsGroup: 7777
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 1Gi
+{{- end -}}
+
 

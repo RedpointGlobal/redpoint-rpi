@@ -1,16 +1,5 @@
 {{/*
-  Validation Pods
-  Lightweight validation pods that verify storage mounts and CSI secret mounts
-  are working correctly. Each entry needs only a name, type, and mount target.
-  Security context, imagePullSecrets, and workload identity labels are inherited
-  from chart globals. All other fields are optional per-entry overrides.
-
-  Two types:
-    pvc       - Mounts a PersistentVolumeClaim and writes a test file in a loop
-    csiSecret - Mounts a CSI SecretProviderClass volume and sleeps
-
-  Each entry under validationPods.deployments renders unless it sets
-  enabled: false.
+Validation pods that test a PVC or CSI secret mount, one per validationPods.deployments entry.
 */}}
 {{- $secCtx := fromYaml (include "rpi.merged.securityContext" .) -}}
 {{- $saMode := .Values.cloudIdentity.serviceAccount.mode | default "per-service" -}}

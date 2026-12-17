@@ -100,6 +100,30 @@ spec:
 
 ---
 {{- if eq $cfg.type "rollout" }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-preview
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "redpoint-rpi.componentLabels" (dict "root" . "name" $name "component" "api") | nindent 4 }}
+  {{- $svcAnnotations := include "rpi.mergedAnnotations" (dict "root" . "type" "service") | trim }}
+  {{- if $svcAnnotations }}
+  annotations:
+    {{- $svcAnnotations | nindent 4 }}
+  {{- end }}
+spec:
+  ports:
+  - name: http
+    port: {{ $cfg.service.port }}
+    protocol: TCP
+    targetPort: 8080
+  selector:
+    app.kubernetes.io/name: {{ $name }}
+{{- end }}
+
+---
+{{- if eq $cfg.type "rollout" }}
 apiVersion: argoproj.io/v1alpha1
 kind: Rollout
 {{- end }}
@@ -129,9 +153,13 @@ spec:
   strategy:
     blueGreen:
       activeService: {{ $name }}
-      previewService: {{ $name }}
+      previewService: {{ $name }}-preview
       autoPromotionEnabled: {{ $cfg.rollout.autoPromotionEnabled }}
   revisionHistoryLimit: {{ $cfg.rollout.revisionHistoryLimit }}
+  {{- end }}
+  {{- if and (eq $cfg.type "deployment") $cfg.installer.enabled }}
+  strategy:
+    type: Recreate
   {{- end }}
   template:
     metadata:
@@ -173,9 +201,14 @@ spec:
             matchLabels:
               app.kubernetes.io/name: {{ $name }}
       {{- end }}
-      {{- if eq (include "rpi.cloudSqlProxy.enabled" .) "true" }}
+      {{- if or (eq (include "rpi.cloudSqlProxy.enabled" .) "true") $cfg.installer.enabled }}
       initContainers:
+        {{- if eq (include "rpi.cloudSqlProxy.enabled" .) "true" }}
         {{- include "rpi.block.cloudSqlProxy.sidecar" . | nindent 8 }}
+        {{- end }}
+        {{- if $cfg.installer.enabled }}
+        {{- include "rpi.block.schemaInstaller" (dict "root" . "cfg" $cfg "name" "rpi-twiliomessaging-installer" "passwordKey" "TwilioMessaging_Postgres_Password") | nindent 8 }}
+        {{- end }}
       {{- end }}
       containers:
       - name: {{ $name }}

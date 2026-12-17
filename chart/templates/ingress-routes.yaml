@@ -6,8 +6,8 @@
 {{- $rtCfg := fromYaml (include "rpi.merged.service" (dict "root" . "name" "realtimeapi")) -}}
 {{- $rtQueueProvider := include "rpi.realtime.queueProvider" . -}}
 {{- $cbCfg := fromYaml (include "rpi.merged.service" (dict "root" . "name" "callbackapi")) -}}
-{{- $tmCfg := fromYaml (include "rpi.merged.service" (dict "root" . "name" "twiliomessaging")) -}}
 {{- $sioCfg := fromYaml (include "rpi.merged.service" (dict "root" . "name" "socketio")) -}}
+{{- $tmCfg := fromYaml (include "rpi.merged.service" (dict "root" . "name" "twiliomessaging")) -}}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -170,7 +170,8 @@ metadata:
   name: ingress-cdp
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "smartactivation.componentLabels" (dict "root" . "name" "ingress-cdp" "component" "ingress") | nindent 4 }}
+    app.kubernetes.io/name: ingress-cdp
+    app.kubernetes.io/part-of: smartactivation
   annotations:
     nginx.ingress.kubernetes.io/connection-proxy-header: keep-alive
     nginx.ingress.kubernetes.io/enable-rewrite-log: "true"
@@ -224,7 +225,7 @@ spec:
         pathType: Prefix
       - backend:
           service:
-            name: keycloak
+            name: cdp-keycloak
             port:
               number: 80
         path: /(auth/.*)
@@ -265,7 +266,9 @@ metadata:
   name: ingress-cdp-socketio
   namespace: {{ .Release.Namespace }}
   labels:
-    {{- include "redpoint-rpi.componentLabels" (dict "root" . "name" "ingress-cdp-socketio" "component" "ingress") | nindent 4 }}
+    app.kubernetes.io/name: ingress-cdp-socketio
+    app.kubernetes.io/part-of: rpi
+    app.kubernetes.io/component: ingress
   annotations:
     nginx.ingress.kubernetes.io/proxy-body-size: 99m
     nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
@@ -308,3 +311,45 @@ spec:
         path: /(socket.io/.*) 
         pathType: ImplementationSpecific
 {{- end }}
+{{- $mcpRpi := (.Values.redpointAI | default dict).mcp | default dict }}
+{{- if $mcpRpi.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: rpi-mcpserver
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: rpi-mcpserver
+    app.kubernetes.io/part-of: rpi
+    app.kubernetes.io/component: mcpserver
+  annotations:
+    {{- include "rpi.ingress.annotations" . | nindent 4 }}
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+spec:
+  ingressClassName: {{ $ingCfg.className }}
+  {{- if eq $ingCfg.certificateSource "kubernetes" }}
+  tls:
+  {{- range $ingCfg.tls }}
+  - secretName: {{ .secretName }}
+    {{- if .hosts }}
+    hosts:
+    {{- range .hosts }}
+      - {{ . }}
+    {{- end }}
+    {{- end }}
+  {{- end }}
+  {{- end }}
+  rules:
+    - host: {{ include "rpi.ingress.fqdn" (dict "host" $ingCfg.hosts.mcpserver "domain" $ingCfg.domain) }}
+      http:
+        paths:
+        - path: /
+          pathType: Prefix
+          backend:
+            service:
+              name: rpi-mcpserver
+              port:
+                number: {{ ($mcpRpi.service | default dict).port | default 3002 }}
+{{- end }}
+

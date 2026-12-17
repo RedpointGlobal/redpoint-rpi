@@ -6,7 +6,7 @@
       "value": "eastus"
     },
     "imageTag": {
-      "value": "7.8.20261215.1238"
+      "value": "7.9.20261211.858"
     },
     "imageRegistry": {
       "value": "rg1acrpub.azurecr.io/docker/redpointglobal/releases"

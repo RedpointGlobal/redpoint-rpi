@@ -130,13 +130,30 @@ stringData:
   AWS_Secret_Access_Key: "<secret-key>"
 ```
 
-**If Redpoint AI is enabled** (`redpointAI.enabled: true`):
+**If natural language rule building is enabled** (`redpointAI.nlp.enabled: true`):
 
 ```yaml
   RPI_NLP_API_KEY: "<azure-openai-api-key>"
   RPI_NLP_SEARCH_KEY: "<cognitive-search-key>"
   RPI_NLP_MODEL_CONNECTION_STRING: "<model-storage-connection-string>"
 ```
+
+**If the RPI MCP Server is enabled with Microsoft Entra ID** (`redpointAI.mcp.enabled: true`, `MicrosoftEntraID.enabled: true`) and the provider is `kubernetes` or `csi`:
+
+```yaml
+  RPI_MCP_Entra_Client_Secret: "<rpi-mcp-client-secret>"
+```
+
+The rpi-mcp app registration's ID is set at `redpointAI.mcp.auth.entraAppId`. Under `sdk` the tool server uses a federated credential instead and needs no key.
+
+**If you set your own cluster key or rotate the rpiwebapi client secret** (`secretsManagement.clusterEncryptionKey: true`, `secretsManagement.rpiWebApiClientSecret: true`) and the provider is `kubernetes` or `csi`:
+
+```yaml
+  RPI_Cluster_Encryption_Key: "<base64-of-32-random-bytes>"
+  RPI_WebApi_Client_Secret: "<rpiwebapi-client-secret>"
+```
+
+Both are optional. Without a cluster key, the cluster keeps its own. Use the same key on clusters that should read each other's exported objects without re-entering passwords. A new `rpiwebapi` client secret replaces the stored one when the Interaction API and Integration API start, and clients using the previous secret are refused. If Smart Activation signs in with the `rpiwebapi` client (`integrationapi.enableOAuth: true`), set `RPI_IntegrationAPI_OAuth_ClientSecret` to the same value and restart the Smart Activation services first, then RPI.
 
 **If Rebrandly is enabled** (`rebrandly.enabled: true`):
 
@@ -153,6 +170,18 @@ stringData:
   TwilioMessaging_Postgres_Password: "<postgres-password>"
   # Only with twiliomessaging.redisSettings.type: external
   TwilioMessaging_Redis_Password: "<redis-password>"
+```
+
+**If LuxSci is enabled** (`luxsci.enabled: true`), with one user key per uid in `luxsci.users`:
+
+```yaml
+  LuxSci_Integration_ApiToken: "<api-token>"
+  LuxSci_Integration_SecretKey: "<secret-key>"
+  LuxSci_User_<uid>_Password: "<user-password>"
+  LuxSci_Sftp_Upload_Password: "<sftp-upload-password>"
+  LuxSci_Sftp_Access_Password: "<sftp-access-password>"
+  # Only with luxsci.postgres.reuseOperational: false
+  LuxSci_Postgres_Password: "<postgres-password>"
 ```
 
 Apply the secret:
@@ -312,6 +341,8 @@ For automated setup, use the [Helm Assistant](https://rpi-helm-assistant.redpoin
 
 Azure Key Vault does not allow `__` in secret names, so `--` is used as the hierarchy separator. The secret names must match exactly.
 
+In SDK mode the services read every vault secret as configuration, after the settings the chart sets, so a vault entry overrides the chart's value at the same path. When you change the queue or cache provider, delete or disable the previous provider's entries.
+
 **Database connections** (always required):
 
 | Vault Secret Name | Description |
@@ -323,43 +354,69 @@ Azure Key Vault does not allow `__` in secret names, so `--` is used as the hier
 | `ClusterEnvironment--OperationalDatabase--ConnectionSettings--Username` | Database username |
 | `ClusterEnvironment--OperationalDatabase--ConnectionSettings--Password` | Database password |
 | `ClusterEnvironment--OperationalDatabase--ConnectionSettings--Server` | Database server hostname |
+| `ClusterEnvironment--OperationalDatabase--ConnectionSettings--IsUsingCredentials` | Optional. The chart sends `true`, to sign in with the username and password above. Add it as `false` to sign in with the managed identity (see below) |
+
+**Database sign-in with the managed identity** (when `secretsManagement.sdk.azure.useADTokenForDatabaseConnection: true`):
+
+RPI services reach the databases with the pods' managed identity instead of a SQL login. Set the connection strings to Entra authentication and tell the Deployment API not to use a username and password:
+
+| Vault Secret Name | Value |
+|:-------------------|:------|
+| `ConnectionStrings--OperationalDatabase` | `Server=tcp:<server>,1433;Database=<pulse-database>;Authentication=Active Directory Default;Encrypt=True;TrustServerCertificate=True;` |
+| `ConnectionStrings--LoggingDatabase` | `Server=tcp:<server>,1433;Database=<pulse-logging-database>;Authentication=Active Directory Default;Encrypt=True;TrustServerCertificate=True;` |
+| `ClusterEnvironment--OperationalDatabase--ConnectionSettings--IsUsingCredentials` | `false` |
+| `ClusterEnvironment--OperationalDatabase--ConnectionSettings--SQLServerSettings--AzureSQLAuthentication` | `Active Directory Default` |
+
+With `IsUsingCredentials` set to `false`, the Deployment API ignores the `ConnectionSettings--Username` and `ConnectionSettings--Password` entries when it upgrades the databases.
+
+The managed identity in `cloudIdentity.azure.managedIdentityClientId` needs a database user in the Pulse and Pulse Logging databases and in every tenant's Interaction and Interaction Audit database. Sign in to the server as its Entra admin and run this in each of them, using the managed identity's name:
+
+```sql
+CREATE USER [<managed-identity-name>] FROM EXTERNAL PROVIDER;
+ALTER ROLE db_owner ADD MEMBER [<managed-identity-name>];
+```
+
+The tenant databases are listed in the `OperationalConnection` and `AuditConnection` columns of the Pulse database's `rpi_Clients` table.
 
 **Realtime API** (if enabled):
 
 | Vault Secret Name | Description |
 |:-------------------|:------------|
-| `RealtimeAPIConfiguration--AppSettings--RealtimeAPIKey` | Your API key |
 | `RealtimeAPIConfiguration--AppSettings--RPIAuthToken` | Your auth token |
 | `RealtimeAPIConfiguration--CacheSettings--Caches--0--Settings--1--Key` | `ConnectionString` |
-| `RealtimeAPIConfiguration--CacheSettings--Caches--0--Settings--1--Value` | Your cache connection string (MongoDB, Redis, etc.) |
+| `RealtimeAPIConfiguration--CacheSettings--Caches--0--Settings--1--Value` | Your cache connection string (MongoDB or external Redis, not used with internal Redis) |
 
-**Queue secrets (Service Bus):**
+**Realtime API and Callback API queues** (by `realtimeapi.queueProvider.provider`, which the Callback API also uses):
 
-| Vault Secret Name | Value |
-|:-------------------|:------|
-| `RealtimeAPIConfiguration--Queues--ClientQueueSettings--Settings--0--Key` | `QueueType` |
-| `RealtimeAPIConfiguration--Queues--ClientQueueSettings--Settings--0--Value` | `ServiceBus` |
-| `RealtimeAPIConfiguration--Queues--ClientQueueSettings--Settings--1--Key` | `ConnectionString` |
-| `RealtimeAPIConfiguration--Queues--ClientQueueSettings--Settings--1--Value` | Your Service Bus connection string |
-| `RealtimeAPIConfiguration--Queues--ListenerQueueSettings--Settings--0--Key` | `QueueType` |
-| `RealtimeAPIConfiguration--Queues--ListenerQueueSettings--Settings--0--Value` | `ServiceBus` |
-| `RealtimeAPIConfiguration--Queues--ListenerQueueSettings--Settings--1--Key` | `ConnectionString` |
-| `RealtimeAPIConfiguration--Queues--ListenerQueueSettings--Settings--1--Value` | Your Service Bus connection string |
+The chart sets every other queue setting. Add only the entries for the provider in use.
 
-**Callback API** (if enabled):
+| Queue provider | Vault Secret Name | Value |
+|:---------------|:-------------------|:------|
+| `azureservicebus` | `RealtimeAPIConfiguration--Queues--ClientQueueSettings--Settings--1--Value` | Your Service Bus connection string |
+| `azureservicebus` | `RealtimeAPIConfiguration--Queues--ListenerQueueSettings--Settings--1--Value` | Your Service Bus connection string |
+| `azureservicebus` | `CallbackServiceConfig--QueueProvider--CallbackServiceQueueSettings--Settings--1--Value` | Your Service Bus connection string |
+| `azureeventhubs` | `RealtimeAPIConfiguration--Queues--ClientQueueSettings--Settings--1--Value` | Your Event Hubs connection string |
+| `azureeventhubs` | `RealtimeAPIConfiguration--Queues--ListenerQueueSettings--Settings--1--Value` | Your Event Hubs connection string |
+| `azureeventhubs` | `CallbackServiceConfig--QueueProvider--CallbackServiceQueueSettings--Settings--1--Value` | Your Event Hubs connection string |
+| `rabbitmq`, `type: external` | `RealtimeAPIConfiguration--Queues--ClientQueueSettings--Settings--3--Value` | Your RabbitMQ password |
+| `rabbitmq`, `type: external` | `RealtimeAPIConfiguration--Queues--ListenerQueueSettings--Settings--3--Value` | Your RabbitMQ password |
+| `rabbitmq`, `type: external` | `CallbackServiceConfig--QueueProvider--CallbackServiceQueueSettings--Settings--3--Value` | Your RabbitMQ password |
+| `rabbitmq`, `type: internal` | None | |
 
-| Vault Secret Name | Value |
-|:-------------------|:------|
-| `CallbackServiceConfig--QueueProvider--CallbackServiceQueueSettings--Settings--0--Key` | `QueueType` |
-| `CallbackServiceConfig--QueueProvider--CallbackServiceQueueSettings--Settings--0--Value` | `ServiceBus` |
-| `CallbackServiceConfig--QueueProvider--CallbackServiceQueueSettings--Settings--1--Key` | `ConnectionString` |
-| `CallbackServiceConfig--QueueProvider--CallbackServiceQueueSettings--Settings--1--Value` | Your Service Bus connection string |
+Internal RabbitMQ (`realtimeapi.queueProvider.rabbitmq.type: internal`) and internal Redis (`realtimeapi.cacheProvider.redis.type: internal`) read their passwords from the chart-managed `rpi-internal-services` Secret. With internal RabbitMQ the vault holds no entries under `RealtimeAPIConfiguration--Queues--` or `CallbackServiceConfig--QueueProvider--`. With internal Redis it holds no entries under `RealtimeAPIConfiguration--CacheSettings--`.
 
 **SMTP** (if sending email):
 
 | Vault Secret Name | Value |
 |:-------------------|:------|
 | `RPI--SMTP--Password` | Your SMTP password |
+
+**Keycloak user lookup** (if `OpenIdProviders.userLookup: true` or `smartActivation.enabled: true`):
+
+| Vault Secret Name | Value |
+|:-------------------|:------|
+| `RPI--UserManagement--Keycloak--ClientSecret` | Secret of the Keycloak user lookup client (`OpenIdProviders.userLookupClientID`, or `rpi-service` with Smart Activation) |
+| `ClusterEnvironment--UserManagement--Keycloak--ClientSecret` | The same secret, only with `deploymentapi.useExternalUserManagement: true` |
 
 **Redpoint AI** (if enabled):
 
@@ -369,17 +426,42 @@ Azure Key Vault does not allow `__` in secret names, so `--` is used as the hier
 | `RPI--NLP--SearchKey` | Your Azure Cognitive Search key |
 | `RPI--NLP--ModelConnectionString` | Model storage connection string (Azure Blob) |
 
+**Cluster key and rpiwebapi client secret** (optional, only when you set them):
+
+| Vault Secret Name | Value |
+|:-------------------|:------|
+| `Security--ClusterEncryptionKey` | Your cluster key for stored secrets: base64 of 32 random bytes, the same on every cluster that shares exported objects |
+| `Authentication--RPIAuthentication--RpiWebApiClientSecret` | A new secret for the `rpiwebapi` OAuth client. Clients using the previous secret are refused once it applies |
+
 **Rebrandly** (if enabled):
 
 | Vault Secret Name | Value |
 |:-------------------|:------|
 | `Rebrandly--ApiKey` | Your Rebrandly API key |
 
+Rebrandly does not read its Redis password from the vault. With an external Redis, set `rebrandly.redisSettings.useAzureCredentials: true`; the chart's own Redis needs nothing here.
+
+**RPI MCP Server** (if enabled):
+
+The tool server needs no vault secret.
+
 **Twilio Messaging** (if enabled):
 
 | Vault Secret Name | Value |
 |:-------------------|:------|
 | `Twilio--Client--AuthToken` | Your Twilio auth token |
+
+**LuxSci** (if enabled):
+
+| Vault Secret Name | Value |
+|:-------------------|:------|
+| `LuxSci--Integration--ApiToken` | The integration API token |
+| `LuxSci--Integration--SecretKey` | The integration secret key |
+| `LuxSci--Users--<n>--Password` | Each user's password, where `<n>` is the user's position in `luxsci.users`, starting at 0 |
+| `LuxSciSftp--Upload--Password` | The upload identity's password |
+| `LuxSciSftp--Access--Password` | The access identity's password |
+
+A user's password is named by its position in `luxsci.users`, so reordering the list changes which secret each user reads.
 
 </details>
 
@@ -575,7 +657,7 @@ aws secretsmanager create-secret \
   --region <your-region>
 ```
 
-Add optional keys as needed: `Rebrandly_ApiKey`, `Rebrandly_RedisPassword`, `RPI_SMTP_Username`, and the Twilio Messaging keys when `twiliomessaging.enabled: true` (`TwilioMessaging_AuthToken`, plus `TwilioMessaging_Postgres_Password` if `twiliomessaging.postgres.reuseOperational: false` and `TwilioMessaging_Redis_Password` if `twiliomessaging.redisSettings.type: external`).
+Add optional keys as needed: `Rebrandly_ApiKey`, `Rebrandly_RedisPassword`, `RPI_MCP_Entra_Client_Secret`, `RPI_Cluster_Encryption_Key` and `RPI_WebApi_Client_Secret` (with their `secretsManagement` switches), the Twilio Messaging keys when `twiliomessaging.enabled: true` (`TwilioMessaging_AuthToken`, plus `TwilioMessaging_Postgres_Password` if `twiliomessaging.postgres.reuseOperational: false` and `TwilioMessaging_Redis_Password` if `twiliomessaging.redisSettings.type: external`), and the LuxSci keys.
 
 > **Important:** CSI on Amazon uses single underscore (`_`) key names mapped via jmesPath objectAlias. Every `jmesPath` path must exist in the Secrets Manager secret. A missing key causes the entire CSI mount to fail.
 
@@ -673,7 +755,7 @@ secretsManagement:
           key: RealtimeAPI_MongoCache_ConnectionString
 ```
 
-Add optional keys to both `jmesPath` and `secretObjects` as needed: `Rebrandly_ApiKey`, `Rebrandly_RedisPassword`, `RPI_SMTP_Username`, and the Twilio Messaging keys when `twiliomessaging.enabled: true` (`TwilioMessaging_AuthToken`, plus `TwilioMessaging_Postgres_Password` if `twiliomessaging.postgres.reuseOperational: false` and `TwilioMessaging_Redis_Password` if `twiliomessaging.redisSettings.type: external`).
+Add optional keys to both `jmesPath` and `secretObjects` as needed: `Rebrandly_ApiKey`, `Rebrandly_RedisPassword`, `RPI_MCP_Entra_Client_Secret`, `RPI_Cluster_Encryption_Key` and `RPI_WebApi_Client_Secret` (with their `secretsManagement` switches), the Twilio Messaging keys when `twiliomessaging.enabled: true` (`TwilioMessaging_AuthToken`, plus `TwilioMessaging_Postgres_Password` if `twiliomessaging.postgres.reuseOperational: false` and `TwilioMessaging_Redis_Password` if `twiliomessaging.redisSettings.type: external`), and the LuxSci keys.
 
 #### Sync trigger options
 
@@ -764,6 +846,8 @@ When using SDK on Amazon, secrets are read by tag. Configure `secretTagKey` to m
 
 AWS Secrets Manager stores all keys as JSON within a single secret, using `__` (double underscore) as the hierarchy separator to match the .NET configuration hierarchy. The secret names must match exactly.
 
+In SDK mode the services read every vault secret as configuration, after the settings the chart sets, so a vault entry overrides the chart's value at the same path. When you change the queue or cache provider, delete or disable the previous provider's entries.
+
 **Database connections** (always required):
 
 | Vault Secret Name | Description |
@@ -775,15 +859,15 @@ AWS Secrets Manager stores all keys as JSON within a single secret, using `__` (
 | `ClusterEnvironment__OperationalDatabase__ConnectionSettings__Username` | Database username |
 | `ClusterEnvironment__OperationalDatabase__ConnectionSettings__Password` | Database password |
 | `ClusterEnvironment__OperationalDatabase__ConnectionSettings__Server` | Database server hostname |
+| `ClusterEnvironment__OperationalDatabase__ConnectionSettings__IsUsingCredentials` | Optional. The chart sends `true`, to sign in with the username and password above |
 
 **Realtime API** (if enabled):
 
 | Vault Secret Name | Description |
 |:-------------------|:------------|
-| `RealtimeAPIConfiguration__AppSettings__RealtimeAPIKey` | Your API key |
 | `RealtimeAPIConfiguration__AppSettings__RPIAuthToken` | Your auth token |
 | `RealtimeAPIConfiguration__CacheSettings__Caches__0__Settings__1__Key` | `ConnectionString` |
-| `RealtimeAPIConfiguration__CacheSettings__Caches__0__Settings__1__Value` | Your cache connection string (MongoDB, Redis, etc.) |
+| `RealtimeAPIConfiguration__CacheSettings__Caches__0__Settings__1__Value` | Your cache connection string (MongoDB or external Redis, not used with internal Redis) |
 
 **Queue secrets (Amazon SQS):**
 
@@ -807,6 +891,8 @@ AWS Secrets Manager stores all keys as JSON within a single secret, using `__` (
 | `CallbackServiceConfig__QueueProvider__CallbackServiceQueueSettings__Settings__1__Key` | `SecretKey` |
 | `CallbackServiceConfig__QueueProvider__CallbackServiceQueueSettings__Settings__1__Value` | Your AWS secret access key |
 
+Internal RabbitMQ (`realtimeapi.queueProvider.rabbitmq.type: internal`) and internal Redis (`realtimeapi.cacheProvider.redis.type: internal`) read their passwords from the chart-managed `rpi-internal-services` Secret. With internal RabbitMQ the vault holds no entries under `RealtimeAPIConfiguration__Queues__` or `CallbackServiceConfig__QueueProvider__`. With internal Redis it holds no entries under `RealtimeAPIConfiguration__CacheSettings__`.
+
 **SMTP** (if sending email):
 
 | Vault Secret Name | Value |
@@ -822,6 +908,13 @@ AWS Secrets Manager stores all keys as JSON within a single secret, using `__` (
 
 The IAM user needs read/write access to Amazon SQS and Amazon S3.
 
+**Keycloak user lookup** (if `OpenIdProviders.userLookup: true` or `smartActivation.enabled: true`):
+
+| Vault Secret Name | Value |
+|:-------------------|:------|
+| `RPI__UserManagement__Keycloak__ClientSecret` | Secret of the Keycloak user lookup client (`OpenIdProviders.userLookupClientID`, or `rpi-service` with Smart Activation) |
+| `ClusterEnvironment__UserManagement__Keycloak__ClientSecret` | The same secret, only with `deploymentapi.useExternalUserManagement: true` |
+
 **Redpoint AI** (if enabled):
 
 | Vault Secret Name | Value |
@@ -830,17 +923,38 @@ The IAM user needs read/write access to Amazon SQS and Amazon S3.
 | `RPI__NLP__SearchKey` | Your Azure Cognitive Search key |
 | `RPI__NLP__ModelConnectionString` | Model storage connection string (Azure Blob) |
 
+**Cluster key and rpiwebapi client secret** (optional, only when you set them):
+
+| Vault Secret Name | Value |
+|:-------------------|:------|
+| `Security__ClusterEncryptionKey` | Your cluster key for stored secrets: base64 of 32 random bytes, the same on every cluster that shares exported objects |
+| `Authentication__RPIAuthentication__RpiWebApiClientSecret` | A new secret for the `rpiwebapi` OAuth client. Clients using the previous secret are refused once it applies |
+
 **Rebrandly** (if enabled):
 
 | Vault Secret Name | Value |
 |:-------------------|:------|
 | `Rebrandly__ApiKey` | Your Rebrandly API key |
 
+Rebrandly does not read its Redis password from the vault, and under `sdk` the chart does not set it, so use the chart's own Redis on this cloud.
+
 **Twilio Messaging** (if enabled):
 
 | Vault Secret Name | Value |
 |:-------------------|:------|
 | `Twilio__Client__AuthToken` | Your Twilio auth token |
+
+**LuxSci** (if enabled):
+
+| Vault Secret Name | Value |
+|:-------------------|:------|
+| `LuxSci__Integration__ApiToken` | The integration API token |
+| `LuxSci__Integration__SecretKey` | The integration secret key |
+| `LuxSci__Users__<n>__Password` | Each user's password, where `<n>` is the user's position in `luxsci.users`, starting at 0 |
+| `LuxSciSftp__Upload__Password` | The upload identity's password |
+| `LuxSciSftp__Access__Password` | The access identity's password |
+
+A user's password is named by its position in `luxsci.users`, so reordering the list changes which secret each user reads.
 
 </details>
 
@@ -1053,6 +1167,8 @@ For automated setup, use the [Helm Assistant](https://rpi-helm-assistant.redpoin
 
 Google Secret Manager uses `--` (double dash) as the hierarchy separator. The secret names must match exactly. This differs from Azure Key Vault (`--`) and AWS Secrets Manager (tag based, flat JSON keys).
 
+In SDK mode the services read every vault secret as configuration, after the settings the chart sets, so a vault entry overrides the chart's value at the same path. When you change the queue or cache provider, delete or disable the previous provider's entries.
+
 **Database connections** (always required):
 
 | Vault Secret Name | Description |
@@ -1064,43 +1180,41 @@ Google Secret Manager uses `--` (double dash) as the hierarchy separator. The se
 | `ClusterEnvironment--OperationalDatabase--ConnectionSettings--Username` | Database username |
 | `ClusterEnvironment--OperationalDatabase--ConnectionSettings--Password` | Database password |
 | `ClusterEnvironment--OperationalDatabase--ConnectionSettings--Server` | Database server hostname |
+| `ClusterEnvironment--OperationalDatabase--ConnectionSettings--IsUsingCredentials` | Optional. The chart sends `true`, to sign in with the username and password above |
 
 **Realtime API** (if enabled):
 
 | Vault Secret Name | Description |
 |:-------------------|:------------|
-| `RealtimeAPIConfiguration--AppSettings--RealtimeAPIKey` | Your API key |
 | `RealtimeAPIConfiguration--AppSettings--RPIAuthToken` | Your auth token |
 | `RealtimeAPIConfiguration--CacheSettings--Caches--0--Settings--1--Key` | `ConnectionString` |
-| `RealtimeAPIConfiguration--CacheSettings--Caches--0--Settings--1--Value` | Your cache connection string (MongoDB, Redis, etc.) |
+| `RealtimeAPIConfiguration--CacheSettings--Caches--0--Settings--1--Value` | Your cache connection string (MongoDB or external Redis, not used with internal Redis) |
 
-**Queue secrets (Pub/Sub):**
-
-| Vault Secret Name | Value |
-|:-------------------|:------|
-| `RealtimeAPIConfiguration--Queues--ClientQueueSettings--Settings--0--Key` | `QueueType` |
-| `RealtimeAPIConfiguration--Queues--ClientQueueSettings--Settings--0--Value` | `GooglePubSub` |
-| `RealtimeAPIConfiguration--Queues--ClientQueueSettings--Settings--1--Key` | `ConnectionString` |
-| `RealtimeAPIConfiguration--Queues--ClientQueueSettings--Settings--1--Value` | Your GCP project ID |
-| `RealtimeAPIConfiguration--Queues--ListenerQueueSettings--Settings--0--Key` | `QueueType` |
-| `RealtimeAPIConfiguration--Queues--ListenerQueueSettings--Settings--0--Value` | `GooglePubSub` |
-| `RealtimeAPIConfiguration--Queues--ListenerQueueSettings--Settings--1--Key` | `ConnectionString` |
-| `RealtimeAPIConfiguration--Queues--ListenerQueueSettings--Settings--1--Value` | Your GCP project ID |
-
-**Callback API** (if enabled):
+**Realtime API and Callback API queues** (when `realtimeapi.queueProvider.provider` is `googlepubsub`, which the Callback API also uses):
 
 | Vault Secret Name | Value |
 |:-------------------|:------|
-| `CallbackServiceConfig--QueueProvider--CallbackServiceQueueSettings--Settings--0--Key` | `QueueType` |
-| `CallbackServiceConfig--QueueProvider--CallbackServiceQueueSettings--Settings--0--Value` | `GooglePubSub` |
-| `CallbackServiceConfig--QueueProvider--CallbackServiceQueueSettings--Settings--1--Key` | `ConnectionString` |
-| `CallbackServiceConfig--QueueProvider--CallbackServiceQueueSettings--Settings--1--Value` | Your GCP project ID |
+| `RealtimeAPIConfiguration--Queues--ClientQueueSettings--Settings--0--Key` | `ProjectId` |
+| `RealtimeAPIConfiguration--Queues--ClientQueueSettings--Settings--0--Value` | Your GCP project ID |
+| `RealtimeAPIConfiguration--Queues--ListenerQueueSettings--Settings--0--Key` | `ProjectId` |
+| `RealtimeAPIConfiguration--Queues--ListenerQueueSettings--Settings--0--Value` | Your GCP project ID |
+| `CallbackServiceConfig--QueueProvider--CallbackServiceQueueSettings--Settings--0--Key` | `ProjectId` |
+| `CallbackServiceConfig--QueueProvider--CallbackServiceQueueSettings--Settings--0--Value` | Your GCP project ID |
+
+Internal RabbitMQ (`realtimeapi.queueProvider.rabbitmq.type: internal`) and internal Redis (`realtimeapi.cacheProvider.redis.type: internal`) read their passwords from the chart-managed `rpi-internal-services` Secret. With internal RabbitMQ the vault holds no entries under `RealtimeAPIConfiguration--Queues--` or `CallbackServiceConfig--QueueProvider--`. With internal Redis it holds no entries under `RealtimeAPIConfiguration--CacheSettings--`.
 
 **SMTP** (if sending email):
 
 | Vault Secret Name | Value |
 |:-------------------|:------|
 | `RPI--SMTP--Password` | Your SMTP password |
+
+**Keycloak user lookup** (if `OpenIdProviders.userLookup: true` or `smartActivation.enabled: true`):
+
+| Vault Secret Name | Value |
+|:-------------------|:------|
+| `RPI--UserManagement--Keycloak--ClientSecret` | Secret of the Keycloak user lookup client (`OpenIdProviders.userLookupClientID`, or `rpi-service` with Smart Activation) |
+| `ClusterEnvironment--UserManagement--Keycloak--ClientSecret` | The same secret, only with `deploymentapi.useExternalUserManagement: true` |
 
 **Redpoint AI** (if enabled):
 
@@ -1110,17 +1224,38 @@ Google Secret Manager uses `--` (double dash) as the hierarchy separator. The se
 | `RPI--NLP--SearchKey` | Your Azure Cognitive Search key |
 | `RPI--NLP--ModelConnectionString` | Model storage connection string (Azure Blob) |
 
+**Cluster key and rpiwebapi client secret** (optional, only when you set them):
+
+| Vault Secret Name | Value |
+|:-------------------|:------|
+| `Security--ClusterEncryptionKey` | Your cluster key for stored secrets: base64 of 32 random bytes, the same on every cluster that shares exported objects |
+| `Authentication--RPIAuthentication--RpiWebApiClientSecret` | A new secret for the `rpiwebapi` OAuth client. Clients using the previous secret are refused once it applies |
+
 **Rebrandly** (if enabled):
 
 | Vault Secret Name | Value |
 |:-------------------|:------|
 | `Rebrandly--ApiKey` | Your Rebrandly API key |
 
+Rebrandly does not read its Redis password from the vault, and under `sdk` the chart does not set it, so use the chart's own Redis on this cloud.
+
 **Twilio Messaging** (if enabled):
 
 | Vault Secret Name | Value |
 |:-------------------|:------|
 | `Twilio--Client--AuthToken` | Your Twilio auth token |
+
+**LuxSci** (if enabled):
+
+| Vault Secret Name | Value |
+|:-------------------|:------|
+| `LuxSci--Integration--ApiToken` | The integration API token |
+| `LuxSci--Integration--SecretKey` | The integration secret key |
+| `LuxSci--Users--<n>--Password` | Each user's password, where `<n>` is the user's position in `luxsci.users`, starting at 0 |
+| `LuxSciSftp--Upload--Password` | The upload identity's password |
+| `LuxSciSftp--Access--Password` | The access identity's password |
+
+A user's password is named by its position in `luxsci.users`, so reordering the list changes which secret each user reads.
 
 </details>
 
@@ -1224,12 +1359,12 @@ The chart does **not** inject any database connection-string env vars. In `sdk` 
 
 #### SQL Server gotchas
 
-A few things specific to SQL Server + cloudSqlProxy that bite people:
+With SQL Server and `cloudSqlProxy`:
 
-1. **`databases.operational.encrypt: false` is required** in your overrides. The chart's default is `true`, which emits `ClusterEnvironment__OperationalDatabase__ConnectionSettings__SQLServerSettings__Encrypt=true`. With that, `Microsoft.Data.SqlClient` v4+ tries to negotiate TLS during pre-login. The loopback proxy has no inbound cert and the handshake fails (`A connection was successfully established with the server, but then an error occurred during the pre-login handshake`). Encryption on the wire is still handled by the proxy → Cloud SQL leg via mTLS - the loopback hop just needs to stay plaintext.
-2. **Server syntax must use a comma, not a colon** - `tcp:127.0.0.1,1433`. SqlClient accepts `Server=tcp:host,port` (comma) but `Server=tcp:host:port` (colon) is not standard syntax and will silently fail to open a TCP connection. Symptom: deployment hangs at "Executing SQL for database 'Pulse'" and the `cloud-sql-proxy` log shows zero connection events after "ready for new connections".
-3. **No IAM database authentication.** Cloud SQL for SQL Server doesn't expose IAM DB auth via the proxy; `autoIamAuthn: true` is silently ignored on the proxy side. You need a real SQL Server login + password in the vault. Set `autoIamAuthn: false` to be explicit.
-4. **Add `Encrypt=False;TrustServerCertificate=True;`** to the `ConnectionStrings--*` entries. Same reason as #1 - the loopback hop is plaintext; the proxy handles encryption upstream.
+1. Set `databases.operational.encrypt: false`. The proxy encrypts the connection to Cloud SQL.
+2. Write the server as `tcp:127.0.0.1,1433`, with a comma before the port.
+3. Set `autoIamAuthn: false` and use a SQL Server login and password in the vault.
+4. Add `Encrypt=False;TrustServerCertificate=True;` to the `ConnectionStrings--*` entries.
 
 #### Authentication modes
 
@@ -1251,15 +1386,17 @@ databases:
       # Required: "<project>:<region>:<instance>"
       connectionName: my-project:us-central1:rpi-primary
       image: gcr.io/cloud-sql-connectors/cloud-sql-proxy:2.11.2
-      # Port the proxy exposes locally; chart sets ConnectionSettings__Port to this value.
-      # Leave unset to let the chart pick the engine default (5432 for PostgreSQL, 1433 for SQL Server).
+      # Port the proxy listens on locally. Leave unset for the engine default (5432 for
+      # PostgreSQL, 1433 for SQL Server). ConnectionSettings__Port does not follow it, so a
+      # non-default port goes in Operations_Database_ServerHost (127.0.0.1:<port> for
+      # PostgreSQL, 127.0.0.1,<port> for SQL Server).
       port: 5432
       # Use the instance's private IP (requires VPC peering between GKE and Cloud SQL)
       privateIp: true
-      # Use IAM database authentication (PostgreSQL only). When true, the chart uses
-      # cloudIdentity.google.serviceAccountEmail as the DB user and omits the password
-      # from the connection string; the proxy injects an IAM token at connection time.
-      # Requires the SA email to be registered as a Cloud SQL IAM user.
+      # Use IAM database authentication (PostgreSQL only). When true, the proxy runs with
+      # --auto-iam-authn and injects an IAM token at connection time. The database user is
+      # still Operations_Database_Server_Username: set it to the IAM database user of the
+      # service account, registered as a Cloud SQL IAM user, and leave the password empty.
       autoIamAuthn: false
       terminationGracePeriod: "30s"
       # Auth: Workload Identity is the default. To use a SA key file instead,
@@ -1345,7 +1482,11 @@ The chart templates reference specific keys from the `redpoint-rpi-secrets` K8s 
 
 **SMTP** (if `SMTPSettings.UseCredentials: true`): `SMTP_Password`
 
-**Redpoint AI** (if `redpointAI.enabled: true`):
+**Cluster key** (if `secretsManagement.clusterEncryptionKey: true`): `RPI_Cluster_Encryption_Key`, on every RPI service
+
+**rpiwebapi client secret** (if `secretsManagement.rpiWebApiClientSecret: true`): `RPI_WebApi_Client_Secret`, on the Interaction API and Integration API
+
+**Redpoint AI** (if `redpointAI.nlp.enabled: true`):
 
 | Key | Description |
 |:----|:------------|
@@ -1367,11 +1508,21 @@ The chart templates reference specific keys from the `redpoint-rpi-secrets` K8s 
 | `TwilioMessaging_Postgres_Password` | PostgreSQL password (if `twiliomessaging.postgres.reuseOperational: false`) |
 | `TwilioMessaging_Redis_Password` | Redis password (if `twiliomessaging.redisSettings.type: external`) |
 
+**LuxSci** (if `luxsci.enabled: true`). With the `sdk` provider these keys are not read from the vault yet, and PostgreSQL uses the cloud identity instead of `LuxSci_Postgres_Password`.
+
+| Key | Description |
+|:----|:------------|
+| `LuxSci_Integration_ApiToken` | LuxSci integration API token |
+| `LuxSci_Integration_SecretKey` | LuxSci integration secret key |
+| `LuxSci_User_<uid>_Password` | Password of each user in `luxsci.users`, one key per uid |
+| `LuxSci_Sftp_Upload_Password` | Password of the SFTP identity LuxSci uploads with |
+| `LuxSci_Sftp_Access_Password` | Password of the SFTP identity the service connects with |
+| `LuxSci_Postgres_Password` | PostgreSQL password (if `luxsci.postgres.reuseOperational: false`) |
+
 **Execution Service optional integrations:**
 
 | Key | Required when |
 |:----|:------------|
-| `NewRelic_ApiKey` | `executionservice.logging.newRelic.enabled: true` |
 | `Loggly_ApiKey` | `executionservice.logging.loggly.enabled: true` |
 | `PubSub_ConnectionString` | `executionservice.pubSub.enabled: true` |
 | `Mercury_Password` | `executionservice.mercury.enabled: true` |
@@ -1393,7 +1544,7 @@ The chart templates reference specific keys from the `redpoint-rpi-secrets` K8s 
 | `CDP_Keycloak_Admin_Password` | Keycloak administrator password |
 | `CDP_Keycloak_Client_Secret` | Keycloak client secret for the `rpi-service` client (also used by the Deployment API when `deploymentapi.useExternalUserManagement: true`) |
 | `CDP_Mongo_ConnectionString` | Smart Activation MongoDB connection string |
-| `CDP_RabbitMQ_Password` | Smart Activation message queue password |
+| `RPI_IntegrationAPI_OAuth_ClientSecret` | Secret of the Integration API OAuth client `integrationapi.oauthClientId` (only with `integrationapi.enableOAuth: true`). With the `rpiwebapi` client and `secretsManagement.rpiWebApiClientSecret: true`, the same value as `RPI_WebApi_Client_Secret` |
 
 > **Internal service passwords** (Redis, RabbitMQ, Rebrandly Redis, Twilio Redis) are auto-generated by the chart into the `rpi-internal-services` K8s Secret regardless of provider. You do NOT need to store these in your vault, CLI, or SecretProviderClass. This includes: `QueueService_RedisCache_Password`, `QueueService_RedisCache_ConnectionString`, `QueueService_RabbitMQ_Password`, `RealtimeAPI_RedisCache_Password`, `RealtimeAPI_RedisCache_ConnectionString`, `RealtimeAPI_RabbitMQ_Password`, `Rebrandly_RedisPassword`, `TwilioMessaging_RedisCache_Password`. The Queue Reader's `QueueService_*` keys are always internal (the chart managed Redis and RabbitMQ deployed when `queuereader.realtimeConfiguration.isDistributed: true`), so they are never stored in your vault. The `RealtimeAPI_*` keys belong in your vault only when the Realtime API points at an EXTERNAL Redis/RabbitMQ (`realtimeapi.cacheProvider.redis.type` or `realtimeapi.queueProvider.rabbitmq.type` set to `external`).
 
@@ -1416,7 +1567,7 @@ CSI keys are synced into a K8s Secret and consumed via `secretKeyRef` - the alia
 <details>
 <summary><strong>Internal Service Passwords (Redis, RabbitMQ)</strong></summary>
 
-The chart deploys internal Redis and RabbitMQ StatefulSets for several services: the Realtime API's cache and queue broker (when their `type` is `internal`), the Queue Reader's distributed queues (`queuereader.realtimeConfiguration.isDistributed: true`), and Rebrandly. These are chart managed infrastructure: their credentials come from `rpi-internal-services` in every secrets mode, and the servers always run with authentication regardless of your secrets provider.
+The chart deploys internal Redis and RabbitMQ StatefulSets for several services: the Realtime API's cache and queue broker (when their `type` is `internal`), the Queue Reader's distributed queues (`queuereader.realtimeConfiguration.isDistributed: true`), Rebrandly, and Twilio Messaging. These are chart managed infrastructure: their credentials come from `rpi-internal-services` in every secrets mode, and the servers always run with authentication regardless of your secrets provider.
 
 #### The `rpi-internal-services` Secret
 
@@ -1555,4 +1706,4 @@ global:
 </details>
 
 ---
-<sub>Redpoint Interaction v7.8 | [Helm Assistant](https://rpi-helm-assistant.redpointcdp.com) | [Support](mailto:support@redpointglobal.com) | [redpointglobal.com](https://www.redpointglobal.com)</sub>
+<sub>Redpoint Interaction v7.9 | [Helm Assistant](https://rpi-helm-assistant.redpointcdp.com) | [Support](mailto:support@redpointglobal.com) | [redpointglobal.com](https://www.redpointglobal.com)</sub>

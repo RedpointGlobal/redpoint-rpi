@@ -7,11 +7,22 @@
 {{- $diag := fromYaml (include "rpi.merged.diagnosticsMode" .) -}}
 {{- $name := "rpi-rebrandly" -}}
 {{- $cacheName := "rpi-rebrandly-cache" -}}
+{{- $sdk := eq .Values.secretsManagement.provider "sdk" -}}
+{{- $cloudAuthMode := "Basic" -}}
+{{- if $sdk -}}
+  {{- if eq .Values.global.deployment.platform "azure" -}}{{- $cloudAuthMode = "Azure" -}}
+  {{- else if eq .Values.global.deployment.platform "amazon" -}}{{- $cloudAuthMode = "AWS" -}}
+  {{- else if eq .Values.global.deployment.platform "google" -}}{{- $cloudAuthMode = "GCP" -}}
+  {{- end -}}
+{{- end -}}
 
 {{- include "rpi.block.serviceAccount" (dict "root" . "name" $name "component" "api" "cfg" $cfg) }}
 
 ---
 {{- if $cfg.enabled }}
+{{- if and $sdk (not (has .Values.global.deployment.platform (list "azure" "amazon" "google"))) }}
+{{- fail "rebrandly with secretsManagement.provider=sdk requires global.deployment.platform azure, amazon or google, with cloudIdentity configured." }}
+{{- end }}
 {{- if eq $cfg.type "rollout" }}
 apiVersion: v1
 kind: Service
@@ -128,6 +139,14 @@ spec:
       serviceAccountName: {{ include "rpi.serviceAccountName" (dict "root" . "name" $name "cfg" $cfg) }}
       {{- include "rpi.pod.securityContext" (dict "sc" $secCtx) | nindent 6 }}
       {{- include "rpi.podAntiAffinity" (dict "root" . "name" $name) | nindent 6 }}
+      {{- with (include "rpi.otel.initContainer" (dict "root" .) | trim) }}
+      initContainers:
+        {{- . | nindent 8 }}
+      {{- end }}
+      {{- with (include "rpi.otel.volume" (dict "root" .) | trim) }}
+      volumes:
+        {{- . | nindent 8 }}
+      {{- end }}
       {{- if $topo.enabled }}
       topologySpreadConstraints:
         - maxSkew: {{ $topo.maxSkew }}
@@ -143,7 +162,12 @@ spec:
         {{- include "rpi.container.securityContext" (dict "sc" $secCtx) | nindent 8 }}
         {{- include "rpi.block.probes" (dict "liveness" $liveness "readiness" $readiness "startup" $startup "enabled" $cfg.enableProbes) | nindent 8 }}
         imagePullPolicy: {{  .Values.global.deployment.images.imagePullPolicy | default "IfNotPresent" }}
+        {{- with (include "rpi.otel.volumeMount" (dict "root" .) | trim) }}
+        volumeMounts:
+          {{- . | nindent 10 }}
+        {{- end }}
         env:
+        {{- with (include "rpi.otel.envvars" (dict "root" . "name" "rebrandly") | trim) }}{{- . | nindent 8 }}{{- end }}
         {{- with (include "rpi.commonEnvVars" . | trim) }}{{- . | nindent 8 }}{{- end }}
         {{- if .Values.global.deployment.podTimezone }}
         - name: TZ
@@ -153,7 +177,21 @@ spec:
           value: {{ $cfg.baseUrl | quote }}
         - name: Rebrandly__EnterpriseBaseUrl
           value: {{ $cfg.enterpriseBaseUrl | quote }}
-        {{- if not (eq $.Values.secretsManagement.provider "sdk") }}
+        {{- if $sdk }}
+        # The service reads its API key from the cloud's secret manager at startup, by name.
+        - name: Secrets__Provider
+          value: {{ $cloudAuthMode | quote }}
+        {{- if eq $cloudAuthMode "Azure" }}
+        - name: Secrets__Azure__VaultUri
+          value: {{ $.Values.secretsManagement.sdk.azure.vaultUri | quote }}
+        {{- else if eq $cloudAuthMode "AWS" }}
+        - name: Secrets__Aws__Region
+          value: {{ $.Values.cloudIdentity.amazon.region | quote }}
+        {{- else if eq $cloudAuthMode "GCP" }}
+        - name: Secrets__Gcp__ProjectId
+          value: {{ $.Values.cloudIdentity.google.projectId | quote }}
+        {{- end }}
+        {{- else }}
         - name: Rebrandly__ApiKey
           valueFrom:
             secretKeyRef:

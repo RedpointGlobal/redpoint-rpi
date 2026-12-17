@@ -197,8 +197,9 @@ spec:
             matchLabels:
               app.kubernetes.io/name: {{ $name }}
       {{- end }}
-      {{- if eq (include "rpi.cloudSqlProxy.enabled" .) "true" }}
+      {{- if or (eq (include "rpi.cloudSqlProxy.enabled" .) "true") (eq (include "rpi.telemetry.enabled" .) "true") }}
       initContainers:
+        {{- include "rpi.otel.initContainer" (dict "root" .) | nindent 8 }}
         {{- include "rpi.block.cloudSqlProxy.sidecar" . | nindent 8 }}
       {{- end }}
       containers:
@@ -303,6 +304,12 @@ spec:
             value: {{ .Values.SMTPSettings.EnableSSL | quote }}
           - name: RPI__SMTP__UseCredentials
             value: {{ .Values.SMTPSettings.UseCredentials | quote }}
+          - name: RPI__SMTP__TimeoutSeconds
+            value: {{ .Values.SMTPSettings.SMTP_TimeoutSeconds | quote }}
+          - name: RPI__SMTP__SendRetryWindowSeconds
+            value: {{ .Values.SMTPSettings.SMTP_SendRetryWindowSeconds | quote }}
+          - name: RPI__SMTP__NotificationRetentionDays
+            value: {{ .Values.SMTPSettings.SMTP_NotificationRetentionDays | quote }}
           {{- if .Values.SMTPSettings.UseCredentials }}
           {{- if not (eq .Values.secretsManagement.provider "sdk") }}
           - name: RPI__SMTP__Username
@@ -363,13 +370,13 @@ spec:
             value: {{  $diag.dotNetTools.path  | quote }}
           - name: RPI__Diagnostics__UseDotNetTools__UseCounters
             value: {{ $diag.dotNetTools.useCounters | quote }}
-          - name: RPI__Diagnostics__UseDotNetTools__CounterProviderList
-            value: '["System.Runtime", "Microsoft.Extensions.Diagnostics.ResourceMonitoring"]'
           - name: RPI__Diagnostics__UseDotNetTools__UseGcDump
             value: {{ $diag.dotNetTools.useGcDump | quote }}
           {{- end }}
           {{- with (include "rpi.secrets.sdk.envvars" . | trim) }}{{- . | nindent 10 }}{{- end }}
+          {{- with (include "rpi.secrets.optional.envvars" (dict "root" . "name" "realtimeapi") | trim) }}{{- . | nindent 10 }}{{- end }}
           {{- with (include "rpi.cloudidentity.envvars" . | trim) }}{{- . | nindent 10 }}{{- end }}
+          {{- with (include "rpi.otel.envvars" (dict "root" . "name" "realtimeapi") | trim) }}{{- . | nindent 10 }}{{- end }}
           {{- with (include "rpi.cloudidentity.awsAccessKeyEnvvars" . | trim) }}{{- . | nindent 10 }}{{- end }}
           {{- if and (not .Values.cloudIdentity.enabled) (eq ($cfg.cacheProvider.mongodb.authMechanism | default "default") "iamRole") }}
           - name: AWS_STS_REGIONAL_ENDPOINTS
@@ -402,11 +409,6 @@ spec:
               secretKeyRef:
                 name: {{ include "rpi.secrets.secretName" . | quote }}
                 key: RealtimeAPI_Auth_Token
-          - name: RealtimeAPIConfiguration__AppSettings__RealtimeAPIKey
-            valueFrom:
-              secretKeyRef:
-                name: {{ include "rpi.secrets.secretName" . | quote }}
-                key: RealtimeAPI_Auth_Token
           - name: RealtimeAPIConfiguration__AppSettings__RealtimeAgentAuthToken
             valueFrom:
               secretKeyRef:
@@ -421,10 +423,6 @@ spec:
             value: "false"
           - name: Authentication__DisableHttpRedirect
             value: "true"
-          - name: Authentication__RootServiceURL
-            value: "https://{{ include "rpi.ingress.fqdn" (dict "host" $ingCfg.hosts.realtime "domain" $ingCfg.domain) }}"
-          - name: Authentication__HttpMetaRootServiceURL
-            value: "http://{{ $name }}"
           - name: Authentication__AccessTokenLifetimeSeconds
             value: {{ $cfg.authentication.oauth.accessTokenLifetimeSeconds | quote }}
           - name: Authentication__RefreshTokenLifetimeSeconds
@@ -495,8 +493,6 @@ spec:
             value: {{ $cfg.RealtimeServerCookieName | quote }}
           - name: RealtimeAPIConfiguration__AppSettings__RealtimeServerCookieExpires
             value: {{ $cfg.RealtimeServerCookieExpires | quote }}
-          {{- /* Optional: unset leaves the cookie host-only (variable omitted,
-               application default applies). */}}
           {{- with $cfg.RealtimeServerCookieDomain }}
           - name: RealtimeAPIConfiguration__AppSettings__RealtimeServerCookieDomain
             value: {{ . | quote }}
@@ -513,7 +509,6 @@ spec:
             value: {{ $cfg.CacheWebFormData | quote }}
           - name: RealtimeAPIConfiguration__AppSettings__EnableHelpPages
             value: {{ $cfg.enableHelpPages | quote }}
-          {{- /* string[] in the application: the array binder reads indexed keys only. */}}
           {{- range $i, $origin := $cfg.CORSOrigins }}
           - name: RealtimeAPIConfiguration__AppSettings__CORSOrigins__{{ $i }}
             value: {{ $origin | quote }}
@@ -544,6 +539,10 @@ spec:
             value: {{ $cfg.MessageHistoryProfileRecordLimit | quote }}
           - name: RealtimeAPIConfiguration__AppSettings__MessageHistoryDaysInProfile
             value: {{ $cfg.MessageHistoryDaysInProfile | quote }}
+          - name: RealtimeAPIConfiguration__AppSettings__DecisionHistoryProfileRecordLimit
+            value: {{ $cfg.DecisionHistoryProfileRecordLimit | quote }}
+          - name: RealtimeAPIConfiguration__AppSettings__DecisionHistoryDaysInProfile
+            value: {{ $cfg.DecisionHistoryDaysInProfile | quote }}
           - name: RealtimeAPIConfiguration__AppSettings__MaxNoEventMetadataInstances
             value: {{ $cfg.MaxNoEventMetadataInstances | quote }}
           - name: RealtimeAPIConfiguration__AppSettings__NoMinsCacheSelectionResults
@@ -610,9 +609,6 @@ spec:
           - name: RealtimeAPIConfiguration__GeolocationSettings__Provider
             value: {{ $geo.provider | default "Azure" | quote }}
           {{- if not (eq .Values.secretsManagement.provider "sdk") }}
-          # Required while geolocation is enabled: if the operator enabled the
-          # feature but did not add RealtimeAPI_Geolocation_APIKey to the shared
-          # Secret, the pod fails fast rather than running mis-configured.
           - name: RealtimeAPIConfiguration__GeolocationSettings__APIKey
             valueFrom:
               secretKeyRef:
@@ -656,8 +652,6 @@ spec:
             value: {{ $s.value | quote }}
           {{- end }}
           {{- end }}
-          {{- /* Optional: unset keeps the visitor keyed on the RPI-assigned GUID
-               (variable omitted, application default applies). */}}
           {{- with $ident.masterKeyName }}
           - name: RealtimeAPIConfiguration__IdentitySettings__MasterKeyName
             value: {{ . | quote }}
@@ -682,9 +676,6 @@ spec:
           - name: RealtimeAPIConfiguration__IdentitySettings__CALMergeExclusions__{{ $i }}
             value: {{ $v | quote }}
           {{- end }}
-          {{- /* Google Pub/Sub addresses queues as topic/subscription pairs; every other
-               provider takes the queue name verbatim. The format follows the QUEUE
-               PROVIDER, not the platform - rabbitmq on GKE uses plain names. */}}
           {{- if eq $queueProvider "googlepubsub" }}
           - name: RealtimeAPIConfiguration__Queues__FormQueuePath
             value: "{{ $cfg.queueProvider.queueNames.formQueuePath }}/{{ $cfg.queueProvider.queueNames.formQueuePath }}"
@@ -692,8 +683,6 @@ spec:
             value: "{{ $cfg.queueProvider.queueNames.eventsQueuePath }}/{{ $cfg.queueProvider.queueNames.eventsQueuePath }}"
           - name: RealtimeAPIConfiguration__Queues__CacheOutputQueuePath
             value: "{{ $cfg.queueProvider.queueNames.cacheOutputQueuePath }}/{{ $cfg.queueProvider.queueNames.cacheOutputQueuePath }}"
-          - name: RealtimeAPIConfiguration__Queues__RecommendationsQueuePath
-            value: "{{ $cfg.queueProvider.queueNames.recommendationsQueuePath }}/{{ $cfg.queueProvider.queueNames.recommendationsQueuePath }}"
           - name: RealtimeAPIConfiguration__Queues__ListenerQueuePath
             value: "{{ $cfg.queueProvider.queueNames.listenerQueuePath }}/{{ $cfg.queueProvider.queueNames.listenerQueuePath }}"
           {{- else }}
@@ -703,8 +692,6 @@ spec:
             value: {{ $cfg.queueProvider.queueNames.eventsQueuePath | quote }}
           - name: RealtimeAPIConfiguration__Queues__CacheOutputQueuePath
             value: {{ $cfg.queueProvider.queueNames.cacheOutputQueuePath | quote }}
-          - name: RealtimeAPIConfiguration__Queues__RecommendationsQueuePath
-            value: {{ $cfg.queueProvider.queueNames.recommendationsQueuePath | quote }}
           - name: RealtimeAPIConfiguration__Queues__ListenerQueuePath
             value: {{ $cfg.queueProvider.queueNames.listenerQueuePath | quote }}
           {{- end }}
@@ -1064,10 +1051,6 @@ spec:
           {{- end }}
           {{- if eq $queueProvider "rabbitmq" }}
           {{- if eq $cfg.queueProvider.rabbitmq.type "internal" }}
-          {{- /* The internal broker's password is chart-generated into rpi-internal-services
-               (the same Secret RABBITMQ_DEFAULT_PASS reads) in EVERY secrets mode - it is
-               never customer material. Only an external broker's credential comes from the
-               shared Secret (k8s/csi) or the vault (sdk). */}}
           - name: RealtimeAPIConfiguration__Queues__ListenerQueueSettings__Settings__3__Value
             valueFrom:
               secretKeyRef:
@@ -1104,8 +1087,6 @@ spec:
             value: "IPAddress"
           {{- end }}
           {{- if eq $redisType "internal" }}
-          {{- /* The internal cache's connection string (host + chart-generated password) is
-               chart-wired from rpi-internal-services in EVERY secrets mode. */}}
           - name: RealtimeAPIConfiguration__CacheSettings__Caches__0__Settings__0__Value
             valueFrom:
               secretKeyRef:
@@ -1249,15 +1230,6 @@ spec:
             value: {{ .Values.cloudIdentity.amazon.region | quote }}
           {{- end }}
           {{- if  $cfg.cacheProvider.enabled }}
-          {{- /* DataMaps is an ARRAY: these indices must mirror the application's baked
-               appsettings.json order exactly (0 Visitor Profile, 1 Visitor History,
-               2 Non Visitor Data, 3 Product Recommendations, 4 Visitor Backup,
-               5 Message History, 6 Visitor Readonly Parameters, 7 Offer History).
-               Every map is operator-tunable through realtimeapi.dataMaps. One
-               uniform Cache rule for all eight maps: a per-map
-               dataMaps.<map>.Cache overrides; otherwise every map receives the
-               effective cache provider (rpi.realtime.cacheProvider: the
-               operator-set provider, else the platform default). */}}
           - name: RealtimeAPIConfiguration__CacheSettings__DataMaps__0__Type
             value: "Visitor Profile"
           - name: RealtimeAPIConfiguration__CacheSettings__DataMaps__0__Cache
@@ -1385,6 +1357,7 @@ spec:
           {{- end }}
           {{- end }}
           volumeMounts:
+            {{- include "rpi.otel.volumeMount" (dict "root" .) | nindent 12 }}
             - name: tempstore
               mountPath: /tmp
             {{- if (($dw.bigquery | default dict).enabled | default false) }}
@@ -1422,6 +1395,7 @@ spec:
             {{- include "rpi.customCACerts.volumeMount" . | nindent 12 }}
             {{- include "rpi.cloudidentity.googleVolumeMounts" . | nindent 12 }}
       volumes:
+        {{- include "rpi.otel.volume" (dict "root" .) | nindent 8 }}
         - name: tempstore
           emptyDir: {}
         {{- if (($dw.bigquery | default dict).enabled | default false) }}
@@ -1657,9 +1631,6 @@ spec:
           readinessProbe:
             exec:
               command: ["sh", "-c", "redis-cli -a \"$REDIS_PASSWORD\" ping | grep PONG"]
-              {{- if eq .Values.secretsManagement.provider "sdk" }}
-              command: ["sh", "-c", "redis-cli ping | grep PONG"]
-              {{- end }}
             initialDelaySeconds: 5
             periodSeconds: 5
             timeoutSeconds: 2
@@ -1667,9 +1638,6 @@ spec:
           livenessProbe:
             exec:
               command: ["sh", "-c", "redis-cli -a \"$REDIS_PASSWORD\" ping | grep PONG"]
-              {{- if eq .Values.secretsManagement.provider "sdk" }}
-              command: ["sh", "-c", "redis-cli ping | grep PONG"]
-              {{- end }}
             initialDelaySeconds: 15
             periodSeconds: 10
             timeoutSeconds: 3

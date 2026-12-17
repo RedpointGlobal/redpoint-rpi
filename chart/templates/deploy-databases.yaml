@@ -1,17 +1,5 @@
 {{/*
-  Demo Database Mode
-  Deploys embedded MSSQL Server and MongoDB containers for development/POC environments.
-  Enabled via: global.deployment.mode: "demo"
-
-  When using demo mode, configure your database connection settings as follows:
-
-    databases.operational.server_host: rpi-demo-mssql
-    databases.operational.server_username: sa
-    databases.operational.server_password: <value from Secret "rpi-demo-mode" key "DEMOMode_SQL_Password">
-  Notes:
-    - The MSSQL 'sa' password is automatically generated during deployment.
-    - The password is stored in the Kubernetes Secret: rpi-demo-mode
-    - Retrieve it with: kubectl get secret rpi-demo-mode -n <namespace> -o jsonpath="{.data.DEMOMode_SQL_Password}" | base64 -d
+Demo mode: embedded SQL Server and MongoDB.
 */}}
 
 {{- if eq (.Values.global.deployment.mode | default "standard") "demo" }}

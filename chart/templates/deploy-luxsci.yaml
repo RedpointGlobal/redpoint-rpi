@@ -1,0 +1,474 @@
+{{- $cfg := fromYaml (include "rpi.merged.service" (dict "root" . "name" "luxsci")) -}}
+{{- $secCtx := fromYaml (include "rpi.merged.securityContext" .) -}}
+{{- $liveness := fromYaml (include "rpi.merged.livenessProbe" .) -}}
+{{- $readiness := fromYaml (include "rpi.merged.readinessProbe" .) -}}
+{{- $startup := fromYaml (include "rpi.merged.startupProbe" .) -}}
+{{- $topo := fromYaml (include "rpi.merged.topologySpreadConstraints" .) -}}
+{{- $name := "rpi-luxsci" -}}
+{{- $sdk := eq .Values.secretsManagement.provider "sdk" -}}
+{{- $cloudAuthMode := "Basic" -}}
+{{- if $sdk -}}
+  {{- if eq .Values.global.deployment.platform "azure" -}}{{- $cloudAuthMode = "Azure" -}}
+  {{- else if eq .Values.global.deployment.platform "amazon" -}}{{- $cloudAuthMode = "AWS" -}}
+  {{- else if eq .Values.global.deployment.platform "google" -}}{{- $cloudAuthMode = "GCP" -}}
+  {{- end -}}
+{{- end -}}
+
+{{- if $cfg.enabled }}
+{{- if and $sdk (not (has .Values.global.deployment.platform (list "azure" "amazon" "google"))) }}
+{{- fail "luxsci with secretsManagement.provider=sdk requires global.deployment.platform azure, amazon or google, with cloudIdentity configured." }}
+{{- end }}
+{{- if and $cfg.postgres.reuseOperational $sdk }}
+{{- fail "luxsci.postgres.reuseOperational=true is not supported with secretsManagement.provider=sdk. Set reuseOperational=false and provide luxsci.postgres.{host,username}. On Google Cloud SQL, enable databases.operational.cloudSqlProxy and set host to 127.0.0.1." }}
+{{- end }}
+{{- if and $cfg.postgres.reuseOperational (ne .Values.databases.operational.provider "postgresql") }}
+{{- fail "luxsci requires PostgreSQL. databases.operational.provider is not postgresql; set luxsci.postgres.reuseOperational=false and provide luxsci.postgres.{host,username,database}." }}
+{{- end }}
+{{- if not $cfg.postgres.reuseOperational }}
+{{- if not $cfg.postgres.username }}
+{{- fail "luxsci.postgres.reuseOperational=false requires luxsci.postgres.username." }}
+{{- end }}
+{{- if and (ne (include "rpi.cloudSqlProxy.enabled" .) "true") (not $cfg.postgres.host) }}
+{{- fail "luxsci.postgres.reuseOperational=false requires luxsci.postgres.host (or enable databases.operational.cloudSqlProxy)." }}
+{{- end }}
+{{- end }}
+{{- if not $cfg.integration.host }}
+{{- fail "luxsci.integration.host is required when luxsci.enabled=true." }}
+{{- end }}
+{{- if not $cfg.users }}
+{{- fail "luxsci.users requires at least one user when luxsci.enabled=true." }}
+{{- end }}
+{{- $uids := list }}
+{{- range $cfg.users }}
+{{- if or (not .username) (not .uid) }}
+{{- fail "every luxsci.users entry requires username and uid." }}
+{{- end }}
+{{- if has (toString .uid) $uids }}
+{{- fail (printf "luxsci.users uid %s is configured more than once." (toString .uid)) }}
+{{- end }}
+{{- $uids = append $uids (toString .uid) }}
+{{- end }}
+{{- range $k := list "host" "uploadUsername" "accessUsername" }}
+{{- if not (get $cfg.sftp $k) }}
+{{- fail (printf "luxsci.sftp.%s is required when luxsci.enabled=true." $k) }}
+{{- end }}
+{{- end }}
+{{- if not (has $cfg.messaging.provider (list "azureeventhubs" "amazonsqs" "googlepubsub")) }}
+{{- fail (printf "luxsci.messaging.provider must be one of azureeventhubs, amazonsqs, googlepubsub (got %q)." $cfg.messaging.provider) }}
+{{- end }}
+{{- if eq $cfg.messaging.provider "azureeventhubs" }}
+{{- if not $cfg.eventHubs.fullyQualifiedNamespace }}
+{{- fail "luxsci.eventHubs.fullyQualifiedNamespace is required when luxsci.messaging.provider=azureeventhubs." }}
+{{- end }}
+{{- if not $cfg.eventHubs.checkpointing.blobServiceUri }}
+{{- fail "luxsci.eventHubs.checkpointing.blobServiceUri is required when luxsci.messaging.provider=azureeventhubs." }}
+{{- end }}
+{{- end }}
+{{- if eq $cfg.messaging.provider "amazonsqs" }}
+{{- range $k := list "inputQueueUrl" "outputTopicArn" }}
+{{- if not (get $cfg.sqs $k) }}
+{{- fail (printf "luxsci.sqs.%s is required when luxsci.messaging.provider=amazonsqs." $k) }}
+{{- end }}
+{{- end }}
+{{- range $k := list "outputSendResultQueueUrl" "outputDeliveryQueueUrl" "outputEngagementQueueUrl" "outputDispositionQueueUrl" "outputSuppressionQueueUrl" }}
+{{- if not (get $cfg.luxsciPlugin.sqs $k) }}
+{{- fail (printf "luxsci.luxsciPlugin.sqs.%s is required when luxsci.messaging.provider=amazonsqs (the RPI-owned queue subscribed to the output topic)." $k) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if and (eq $cfg.messaging.provider "googlepubsub") (not $cfg.pubsub.projectId) }}
+{{- fail "luxsci.pubsub.projectId is required when luxsci.messaging.provider=googlepubsub." }}
+{{- end }}
+{{- end }}
+
+{{- include "rpi.block.serviceAccount" (dict "root" . "name" $name "component" "api" "cfg" $cfg) }}
+
+---
+{{- if $cfg.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "redpoint-rpi.componentLabels" (dict "root" . "name" $name "component" "api") | nindent 4 }}
+  {{- $svcAnnotations := include "rpi.mergedAnnotations" (dict "root" . "type" "service") | trim }}
+  {{- if $svcAnnotations }}
+  annotations:
+    {{- $svcAnnotations | nindent 4 }}
+  {{- end }}
+spec:
+  ports:
+  - name: http
+    port: {{ $cfg.service.port }}
+    protocol: TCP
+    targetPort: 8080
+  selector:
+    app.kubernetes.io/name: {{ $name }}
+
+---
+{{- if eq $cfg.type "rollout" }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}-preview
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "redpoint-rpi.componentLabels" (dict "root" . "name" $name "component" "api") | nindent 4 }}
+  {{- $svcAnnotations := include "rpi.mergedAnnotations" (dict "root" . "type" "service") | trim }}
+  {{- if $svcAnnotations }}
+  annotations:
+    {{- $svcAnnotations | nindent 4 }}
+  {{- end }}
+spec:
+  ports:
+  - name: http
+    port: {{ $cfg.service.port }}
+    protocol: TCP
+    targetPort: 8080
+  selector:
+    app.kubernetes.io/name: {{ $name }}
+{{- end }}
+
+---
+{{- if eq $cfg.type "rollout" }}
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+{{- end }}
+{{- if eq $cfg.type "deployment" }}
+apiVersion: apps/v1
+kind: Deployment
+{{- end }}
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "redpoint-rpi.componentLabels" (dict "root" . "name" $name "component" "api") | nindent 4 }}
+    app.kubernetes.io/version: {{ .Values.global.deployment.images.tag | quote }}
+    {{- with .Values.customLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- with .Values.customAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  replicas: {{ $cfg.replicas }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $name }}
+  {{- if eq $cfg.type "rollout" }}
+  strategy:
+    blueGreen:
+      activeService: {{ $name }}
+      previewService: {{ $name }}-preview
+      autoPromotionEnabled: {{ $cfg.rollout.autoPromotionEnabled }}
+  revisionHistoryLimit: {{ $cfg.rollout.revisionHistoryLimit }}
+  {{- end }}
+  {{- if and (eq $cfg.type "deployment") $cfg.installer.enabled }}
+  strategy:
+    type: Recreate
+  {{- end }}
+  template:
+    metadata:
+      labels:
+        {{- include "redpoint-rpi.componentLabels" (dict "root" . "name" $name "component" "api") | nindent 8 }}
+        app.kubernetes.io/version: {{ .Values.global.deployment.images.tag | quote }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- with $cfg.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- with (include "rpi.cloudidentity.podLabels" (dict "root" . "svcCloudIdentity" (hasKey $cfg "cloudIdentity" | ternary $cfg.cloudIdentity false)) | trim) }}{{- . | nindent 8 }}{{- end }}
+      {{- if or .Values.commonAnnotations $cfg.podAnnotations .Values.serviceMesh.enabled }}
+      annotations:
+        {{- with .Values.commonAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- with $cfg.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- include "rpi.serviceMesh.podAnnotations" (dict "root" . "svcServiceMesh" (hasKey $cfg "serviceMesh" | ternary $cfg.serviceMesh true)) | nindent 8 }}
+      {{- end }}
+    spec:
+      {{- if .Values.global.deployment.images.imagePullSecret.enabled }}
+      imagePullSecrets:
+      - name: {{ .Values.global.deployment.images.imagePullSecret.name }}
+      {{- end }}
+      terminationGracePeriodSeconds: {{ $cfg.terminationGracePeriodSeconds }}
+      serviceAccountName: {{ include "rpi.serviceAccountName" (dict "root" . "name" $name "cfg" $cfg) }}
+      {{- include "rpi.pod.securityContext" (dict "sc" $secCtx) | nindent 6 }}
+      {{- include "rpi.podAntiAffinity" (dict "root" . "name" $name) | nindent 6 }}
+      {{- if $topo.enabled }}
+      topologySpreadConstraints:
+        - maxSkew: {{ $topo.maxSkew }}
+          topologyKey: {{ $topo.topologyKey }}
+          whenUnsatisfiable: {{ $topo.whenUnsatisfiable }}
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ $name }}
+      {{- end }}
+      {{- if or (eq (include "rpi.cloudSqlProxy.enabled" .) "true") $cfg.installer.enabled }}
+      initContainers:
+        {{- if eq (include "rpi.cloudSqlProxy.enabled" .) "true" }}
+        {{- include "rpi.block.cloudSqlProxy.sidecar" . | nindent 8 }}
+        {{- end }}
+        {{- if $cfg.installer.enabled }}
+        {{- include "rpi.block.schemaInstaller" (dict "root" . "cfg" $cfg "name" "rpi-luxsci-installer" "passwordKey" "LuxSci_Postgres_Password") | nindent 8 }}
+        {{- end }}
+      {{- end }}
+      containers:
+      - name: {{ $name }}
+        image: {{ include "rpi.image" (dict "root" . "name" $name) }}
+        {{- include "rpi.container.securityContext" (dict "sc" $secCtx) | nindent 8 }}
+        {{- include "rpi.block.probes" (dict "liveness" $liveness "readiness" $readiness "startup" $startup "enabled" $cfg.enableProbes) | nindent 8 }}
+        imagePullPolicy: {{ .Values.global.deployment.images.imagePullPolicy | default "IfNotPresent" }}
+        env:
+        {{- with (include "rpi.commonEnvVars" . | trim) }}{{- . | nindent 8 }}{{- end }}
+        {{- if .Values.global.deployment.podTimezone }}
+        - name: TZ
+          value: {{ .Values.global.deployment.podTimezone | quote }}
+        {{- end }}
+        - name: ASPNETCORE_URLS
+          value: "http://+:8080"
+        - name: Logging__LogLevel__Default
+          value: {{ $cfg.logging.default | quote }}
+        - name: Logging__LogLevel__Microsoft__AspNetCore
+          value: {{ $cfg.logging.aspNetCore | quote }}
+        {{- if eq $cfg.messaging.provider "azureeventhubs" }}
+        - name: MessagingProvider
+          value: "EventHub"
+        {{- else if eq $cfg.messaging.provider "amazonsqs" }}
+        - name: MessagingProvider
+          value: "SQS"
+        {{- else if eq $cfg.messaging.provider "googlepubsub" }}
+        - name: MessagingProvider
+          value: "PubSub"
+        {{- end }}
+
+        # PostgreSQL
+        - name: Postgres__AuthMode
+          value: {{ $cloudAuthMode | quote }}
+        - name: Postgres__Database
+          value: {{ $cfg.postgres.database | quote }}
+        - name: Postgres__SslMode
+          value: {{ $cfg.postgres.sslMode | quote }}
+        - name: Postgres__Port
+          value: {{ $cfg.postgres.port | quote }}
+        - name: Postgres__MaxPoolSize
+          value: {{ $cfg.postgres.maxPoolSize | quote }}
+        - name: Postgres__MinPoolSize
+          value: {{ $cfg.postgres.minPoolSize | quote }}
+        - name: Postgres__Host
+          {{- if eq (include "rpi.cloudSqlProxy.enabled" .) "true" }}
+          value: "127.0.0.1"
+          {{- else if $cfg.postgres.reuseOperational }}
+          value: {{ .Values.databases.operational.server_host | quote }}
+          {{- else }}
+          value: {{ $cfg.postgres.host | quote }}
+          {{- end }}
+        - name: Postgres__Username
+          {{- if $cfg.postgres.reuseOperational }}
+          value: {{ .Values.databases.operational.server_username | quote }}
+          {{- else }}
+          value: {{ $cfg.postgres.username | quote }}
+          {{- end }}
+        {{- if eq $cloudAuthMode "Basic" }}
+        - name: Postgres__Password
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "rpi.secrets.secretName" . | quote }}
+              {{- if $cfg.postgres.reuseOperational }}
+              key: Operations_Database_Server_Password
+              {{- else }}
+              key: LuxSci_Postgres_Password
+              {{- end }}
+        {{- end }}
+        {{- if eq $cloudAuthMode "AWS" }}
+        - name: Rds__Region
+          value: {{ $cfg.rds.region | quote }}
+        {{- end }}
+
+        {{- if $sdk }}
+        # The service reads its credentials from the cloud's secret manager at startup, by name.
+        - name: Secrets__Provider
+          value: {{ $cloudAuthMode | quote }}
+        {{- if eq $cloudAuthMode "Azure" }}
+        - name: Secrets__Azure__VaultUri
+          value: {{ .Values.secretsManagement.sdk.azure.vaultUri | quote }}
+        {{- else if eq $cloudAuthMode "AWS" }}
+        - name: Secrets__Aws__Region
+          value: {{ .Values.cloudIdentity.amazon.region | quote }}
+        {{- else if eq $cloudAuthMode "GCP" }}
+        - name: Secrets__Gcp__ProjectId
+          value: {{ .Values.cloudIdentity.google.projectId | quote }}
+        {{- end }}
+        {{- end }}
+
+        # LuxSci integration and users
+        - name: LuxSci__Integration__Host
+          value: {{ $cfg.integration.host | quote }}
+        {{- if not $sdk }}
+        - name: LuxSci__Integration__ApiToken
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "rpi.secrets.secretName" . | quote }}
+              key: LuxSci_Integration_ApiToken
+        - name: LuxSci__Integration__SecretKey
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "rpi.secrets.secretName" . | quote }}
+              key: LuxSci_Integration_SecretKey
+        {{- end }}
+        {{- range $i, $user := $cfg.users }}
+        - name: LuxSci__Users__{{ $i }}__Username
+          value: {{ $user.username | quote }}
+        - name: LuxSci__Users__{{ $i }}__Uid
+          value: {{ $user.uid | toString | quote }}
+        {{- if not $sdk }}
+        - name: LuxSci__Users__{{ $i }}__Password
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "rpi.secrets.secretName" $ | quote }}
+              key: {{ printf "LuxSci_User_%s_Password" ($user.uid | toString) }}
+        {{- end }}
+        {{- end }}
+
+        # SFTP
+        - name: LuxSciSftp__Host
+          value: {{ $cfg.sftp.host | quote }}
+        - name: LuxSciSftp__Upload__Username
+          value: {{ $cfg.sftp.uploadUsername | quote }}
+        {{- if not $sdk }}
+        - name: LuxSciSftp__Upload__Password
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "rpi.secrets.secretName" . | quote }}
+              key: LuxSci_Sftp_Upload_Password
+        {{- end }}
+        - name: LuxSciSftp__Access__Username
+          value: {{ $cfg.sftp.accessUsername | quote }}
+        {{- if not $sdk }}
+        - name: LuxSciSftp__Access__Password
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "rpi.secrets.secretName" . | quote }}
+              key: LuxSci_Sftp_Access_Password
+        {{- end }}
+        {{- if $cfg.reportIngest.catchUpHours }}
+        - name: ReportIngest__CatchUpHours
+          value: {{ $cfg.reportIngest.catchUpHours | quote }}
+        {{- end }}
+        - name: ReportIngest__Streams__delivery__SlotMinutes
+          value: {{ $cfg.reportIngest.streams.delivery.slotMinutes | quote }}
+        - name: ReportIngest__Streams__delivery__CycleMinutes
+          value: {{ $cfg.reportIngest.streams.delivery.cycleMinutes | quote }}
+        - name: ReportIngest__Streams__opens__SlotMinutes
+          value: {{ $cfg.reportIngest.streams.opens.slotMinutes | quote }}
+        - name: ReportIngest__Streams__opens__CycleMinutes
+          value: {{ $cfg.reportIngest.streams.opens.cycleMinutes | quote }}
+        - name: ReportIngest__Streams__clicks__SlotMinutes
+          value: {{ $cfg.reportIngest.streams.clicks.slotMinutes | quote }}
+        - name: ReportIngest__Streams__clicks__CycleMinutes
+          value: {{ $cfg.reportIngest.streams.clicks.cycleMinutes | quote }}
+        - name: ReportIngest__Streams__fbl__SlotMinutes
+          value: {{ $cfg.reportIngest.streams.fbl.slotMinutes | quote }}
+        - name: ReportIngest__Streams__fbl__CycleMinutes
+          value: {{ $cfg.reportIngest.streams.fbl.cycleMinutes | quote }}
+        - name: ReportIngest__Streams__suppression__SlotMinutes
+          value: {{ $cfg.reportIngest.streams.suppression.slotMinutes | quote }}
+        - name: ReportIngest__Streams__suppression__CycleMinutes
+          value: {{ $cfg.reportIngest.streams.suppression.cycleMinutes | quote }}
+
+        {{- if eq $cfg.messaging.provider "azureeventhubs" }}
+        # Event Hubs
+        - name: EventHubs__FullyQualifiedNamespace
+          value: {{ $cfg.eventHubs.fullyQualifiedNamespace | quote }}
+        - name: EventHubs__InputHub__Name
+          value: {{ $cfg.eventHubs.inputHub.name | quote }}
+        - name: EventHubs__InputHub__ConsumerGroup
+          value: {{ $cfg.eventHubs.inputHub.consumerGroup | quote }}
+        - name: EventHubs__OutputHub__Name
+          value: {{ $cfg.eventHubs.outputHub.name | quote }}
+        - name: EventHubs__Checkpointing__BlobServiceUri
+          value: {{ $cfg.eventHubs.checkpointing.blobServiceUri | quote }}
+        - name: EventHubs__Checkpointing__BlobContainerName
+          value: {{ $cfg.eventHubs.checkpointing.blobContainerName | quote }}
+        {{- end }}
+
+        {{- if eq $cfg.messaging.provider "amazonsqs" }}
+        # SQS / SNS
+        - name: Sqs__Region
+          value: {{ $cfg.sqs.region | quote }}
+        - name: Sqs__InputQueueUrl
+          value: {{ $cfg.sqs.inputQueueUrl | quote }}
+        - name: Sqs__OutputTopicArn
+          value: {{ $cfg.sqs.outputTopicArn | quote }}
+        {{- end }}
+
+        {{- if eq $cfg.messaging.provider "googlepubsub" }}
+        # Pub/Sub
+        - name: PubSub__ProjectId
+          value: {{ $cfg.pubsub.projectId | quote }}
+        - name: PubSub__InputTopicId
+          value: {{ $cfg.pubsub.inputTopicId | quote }}
+        - name: PubSub__InputSubscriptionId
+          value: {{ $cfg.pubsub.inputSubscriptionId | quote }}
+        - name: PubSub__OutputTopicId
+          value: {{ $cfg.pubsub.outputTopicId | quote }}
+        {{- end }}
+        {{- with (include "rpi.cloudidentity.envvars" . | trim) }}{{- . | nindent 8 }}{{- end }}
+        {{- with (include "rpi.cloudidentity.awsAccessKeyEnvvars" . | trim) }}{{- . | nindent 8 }}{{- end }}
+        {{- include "rpi.customCACerts.envVar" . | nindent 8 }}
+        ports:
+        - containerPort: 8080
+          name: web-port
+          protocol: TCP
+        {{- $caMount := include "rpi.customCACerts.volumeMount" . | trim }}
+        {{- $gMount := include "rpi.cloudidentity.googleVolumeMounts" . | trim }}
+        {{- if or $caMount $gMount }}
+        volumeMounts:
+          {{- with $caMount }}{{- . | nindent 10 }}{{- end }}
+          {{- with $gMount }}{{- . | nindent 10 }}{{- end }}
+        {{- end }}
+        {{- if $cfg.resources.enabled }}
+        resources:
+          {{- if and $cfg.resources.limits (ne $cfg.resources.limits.enabled false) }}
+          limits:
+            {{- with $cfg.resources.limits.cpu }}
+            cpu: {{ . }}
+            {{- end }}
+            {{- with $cfg.resources.limits.memory }}
+            memory: {{ . }}
+            {{- end }}
+          {{- end }}
+          {{- if and $cfg.resources.requests (ne $cfg.resources.requests.enabled false) }}
+          requests:
+            {{- with $cfg.resources.requests.cpu }}
+            cpu: {{ . }}
+            {{- end }}
+            {{- with $cfg.resources.requests.memory }}
+            memory: {{ . }}
+            {{- end }}
+        {{- end }}
+        {{- end }}
+      {{- $caVol := include "rpi.customCACerts.volume" . | trim }}
+      {{- $gVol := include "rpi.cloudidentity.googleVolumes" . | trim }}
+      {{- if or $caVol $gVol }}
+      volumes:
+        {{- with $caVol }}{{- . | nindent 8 }}{{- end }}
+        {{- with $gVol }}{{- . | nindent 8 }}{{- end }}
+      {{- end }}
+      {{- if .Values.nodeSelector.enabled }}
+      nodeSelector:
+        {{ .Values.nodeSelector.key }}: {{ .Values.nodeSelector.value }}
+      {{- end }}
+      {{- if .Values.tolerations.enabled }}
+      tolerations:
+        - effect: NoSchedule
+          key: {{ .Values.nodeSelector.key }}
+          operator: Equal
+          value: {{ .Values.nodeSelector.value }}
+      {{- end }}
+{{- end }}

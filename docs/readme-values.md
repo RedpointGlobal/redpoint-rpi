@@ -132,10 +132,60 @@ realtimeapi:
 
 ```yaml
 executionservice:
+  resources:
+    limits:
+      memory: 6Gi
   jobExecution:
     taskTimeout: 120
-    maxThreadsPerExecutionService: 200
+    maxThreadsPerExecutionService: 24
 ```
+
+Each concurrent execution is budgeted 256Mi of the memory limit, so a 6Gi limit runs 24.
+
+</details>
+
+<details>
+<summary><strong>Execution service shutdown</strong></summary>
+
+```yaml
+executionservice:
+  shutdown:
+    drainSeconds: 60
+    stopTimeoutSeconds: 400
+  terminationGracePeriodSeconds: 480
+```
+
+When a pod stops, its `preStop` hook stops new work and lets running tasks finish for `drainSeconds` (default 0). It then cancels the tasks still running, waiting up to `stopTimeoutSeconds` (default 400), and hands them to another Execution Service, which resumes them. Keep `terminationGracePeriodSeconds` at least `drainSeconds` + `stopTimeoutSeconds` + 20, which is 420 by default. With a shorter grace period, Kubernetes stops the pod before the tasks are handed back, and the Node Manager reclaims them after about 10 minutes. With KEDA, set `autoscaling.kedaScaledObject.terminationGracePeriodSeconds` instead.
+
+</details>
+
+<details>
+<summary><strong>Workflow priority queue time</strong></summary>
+
+```yaml
+executionservice:
+  jobExecution:
+    workflowPrioritization:
+      maximumQueueTime: "1.00:00:00"
+```
+
+`maximumQueueTime` is the longest a workflow activity waits in the priority queue before it runs regardless of priority, in `d.hh:mm:ss`. The chart default `24:00:00` is read by RPI as 24 days. RPI's own default is one day, `1.00:00:00`, as above.
+
+</details>
+
+<details>
+<summary><strong>Realtime API OAuth token lifetimes</strong></summary>
+
+```yaml
+realtimeapi:
+  authentication:
+    type: oauth
+    oauth:
+      accessTokenLifetimeSeconds: 3600
+      refreshTokenLifetimeSeconds: 36000
+```
+
+The chart defaults are 360 seconds for both. The values above are RPI's own defaults.
 
 </details>
 
@@ -175,8 +225,8 @@ realtimeapi:
 
 - [Complete Values Reference](https://rpi-helm-assistant.redpointcdp.com) to browse every configurable key with defaults and descriptions
 - [Greenfield Installation](greenfield.md) for new deployments
-- [Upgrade Guide](migration.md) for upgrading from v7.6 to v7.7
+- [Upgrade Guide](migration.md) for upgrading from v7.8 to v7.9
 - [Secrets Management](secrets-management.md) for CSI, SDK, and Kubernetes secrets providers
 
 ---
-<sub>Redpoint Interaction v7.8 | [Helm Assistant](https://rpi-helm-assistant.redpointcdp.com) | [Support](mailto:support@redpointglobal.com) | [redpointglobal.com](https://www.redpointglobal.com)</sub>
+<sub>Redpoint Interaction v7.9 | [Helm Assistant](https://rpi-helm-assistant.redpointcdp.com) | [Support](mailto:support@redpointglobal.com) | [redpointglobal.com](https://www.redpointglobal.com)</sub>

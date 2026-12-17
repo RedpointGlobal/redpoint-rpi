@@ -1,0 +1,205 @@
+{{- $ai := .Values.redpointAI | default dict -}}
+{{- $user := $ai.mcp | default dict -}}
+{{- if $user.enabled -}}
+
+{{- $name := "rpi-mcpserver" -}}
+{{- $d := fromYaml (include "rpi.defaults.rpimcpserver" .) -}}
+{{- $cfg := mustMergeOverwrite $d $user -}}
+{{- $port := $cfg.service.port -}}
+{{- $auth := $cfg.auth | default dict -}}
+{{- $secCtx := $cfg.securityContext -}}
+{{- $intCfg := fromYaml (include "rpi.merged.service" (dict "root" . "name" "integrationapi")) -}}
+{{- $ingCfg := fromYaml (include "rpi.merged.ingress" .) -}}
+
+{{- if ne (int $cfg.replicaCount) 1 -}}
+{{- fail "redpointAI.mcp.replicaCount must be 1." -}}
+{{- end -}}
+
+{{- if not $cfg.defaultClientId -}}
+{{- fail "redpointAI.mcp.defaultClientId is required when redpointAI.mcp.enabled=true. Set it to the RPI tenant GUID." -}}
+{{- end -}}
+
+{{- $entra := .Values.MicrosoftEntraID.enabled -}}
+{{- $federated := and $entra (eq .Values.secretsManagement.provider "sdk") -}}
+{{- $identityAnnotations := "" -}}
+
+{{- if and $entra .Values.OpenIdProviders.enabled -}}
+{{- fail "redpointAI.mcp supports one sign-in provider: set MicrosoftEntraID.enabled or OpenIdProviders.enabled to false." -}}
+{{- end -}}
+
+{{- if and $entra (not $auth.entraAppId) -}}
+{{- fail "redpointAI.mcp.auth.entraAppId is required when MicrosoftEntraID.enabled=true. Set it to the application (client) ID of the rpi-mcp app registration." -}}
+{{- end -}}
+
+{{- if $federated -}}
+{{- if ne .Values.global.deployment.platform "azure" -}}
+{{- fail "redpointAI.mcp with MicrosoftEntraID and secretsManagement.provider=sdk signs in to Entra with an AKS federated credential, which requires global.deployment.platform=azure." -}}
+{{- end -}}
+{{- if or (eq (.Values.cloudIdentity.serviceAccount.mode | default "per-service") "shared") (not $cfg.serviceAccount.enabled) $cfg.serviceAccountName -}}
+{{- fail "redpointAI.mcp with MicrosoftEntraID and secretsManagement.provider=sdk needs its own ServiceAccount rpi-mcpserver for the federated credential: set cloudIdentity.serviceAccount.mode=per-service and leave redpointAI.mcp.serviceAccount enabled and unnamed." -}}
+{{- end -}}
+{{- $identityAnnotations = printf "azure.workload.identity/client-id: %s\nazure.workload.identity/tenant-id: %s" ($auth.entraAppId | quote) (.Values.MicrosoftEntraID.tenant_id | quote) -}}
+{{- end -}}
+
+
+{{- include "rpi.block.serviceAccount" (dict "root" . "name" $name "component" "mcpserver" "cfg" $cfg "identityAnnotations" $identityAnnotations) }}
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "redpoint-rpi.componentLabels" (dict "root" . "name" $name "component" "mcpserver") | nindent 4 }}
+  {{- $svcAnnotations := include "rpi.mergedAnnotations" (dict "root" . "type" "service") | trim }}
+  {{- if $svcAnnotations }}
+  annotations:
+    {{- $svcAnnotations | nindent 4 }}
+  {{- end }}
+spec:
+  ports:
+  - name: http
+    port: {{ $port }}
+    protocol: TCP
+    targetPort: mcp
+  selector:
+    app.kubernetes.io/name: {{ $name }}
+
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "redpoint-rpi.componentLabels" (dict "root" . "name" $name "component" "mcpserver") | nindent 4 }}
+    app.kubernetes.io/version: {{ .Values.global.deployment.images.tag | quote }}
+    {{- with .Values.customLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- with .Values.customAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $name }}
+  template:
+    metadata:
+      labels:
+        {{- include "redpoint-rpi.componentLabels" (dict "root" . "name" $name "component" "mcpserver") | nindent 8 }}
+        {{- if $federated }}
+        azure.workload.identity/use: "true"
+        {{- end }}
+      {{- $podAnnotations := include "rpi.mergedAnnotations" (dict "root" . "type" "pod") | trim }}
+      {{- if $podAnnotations }}
+      annotations:
+        {{- $podAnnotations | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "rpi.serviceAccountName" (dict "root" . "name" $name "cfg" $cfg) }}
+      {{- if .Values.global.deployment.images.imagePullSecret.enabled }}
+      imagePullSecrets:
+        - name: {{ .Values.global.deployment.images.imagePullSecret.name }}
+      {{- end }}
+      terminationGracePeriodSeconds: {{ $cfg.terminationGracePeriodSeconds | default 240 }}
+      securityContext:
+        runAsUser: {{ $secCtx.runAsUser | default 7777 }}
+        runAsGroup: {{ $secCtx.runAsGroup | default 7777 }}
+        runAsNonRoot: true
+      containers:
+      - name: {{ $name }}
+        image: {{ include "rpi.image" (dict "root" . "name" $name) }}
+        imagePullPolicy: {{ .Values.global.deployment.images.imagePullPolicy | default "IfNotPresent" }}
+        ports:
+        - name: mcp
+          containerPort: {{ $port }}
+          protocol: TCP
+        env:
+        - name: RPI_MCP_HTTP_PORT
+          value: {{ $port | quote }}
+        - name: RPI_INTEGRATION_API_URL
+          value: {{ printf "http://rpi-integrationapi:%v" $intCfg.service.port | quote }}
+        - name: RPI_DEFAULT_CLIENT_ID
+          value: {{ $cfg.defaultClientId | quote }}
+        - name: AUTH_REQUIRED
+          value: "true"
+        - name: RPI_MCP_PUBLIC_URL
+          value: {{ printf "https://%s" (include "rpi.ingress.fqdn" (dict "host" $ingCfg.hosts.mcpserver "domain" $ingCfg.domain)) | quote }}
+        - name: RPI_PROXY_ENABLED
+          value: "false"
+        {{- if ($cfg.writeTools | default dict).enabled }}
+        - name: RPI_WRITE_TOOLS_ENABLED
+          value: "true"
+        {{- end }}
+        {{- if $entra }}
+        - name: Authentication__Microsoft__Enable
+          value: "true"
+        - name: Authentication__Microsoft__APIApplicationID
+          value: {{ .Values.MicrosoftEntraID.interaction_api_id | quote }}
+        - name: Authentication__Microsoft__TenantID
+          value: {{ .Values.MicrosoftEntraID.tenant_id | quote }}
+        - name: RPI_MCP_ENTRA_APP_ID
+          value: {{ $auth.entraAppId | quote }}
+        {{- if $federated }}
+        - name: RPI_MCP_ENTRA_CREDENTIAL
+          value: workloadIdentity
+        {{- else }}
+        - name: RPI_MCP_ENTRA_CREDENTIAL
+          value: secret
+        - name: RPI_MCP_ENTRA_CLIENT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: {{ include "rpi.secrets.secretName" . | quote }}
+              key: RPI_MCP_Entra_Client_Secret
+        {{- end }}
+        {{- end }}
+        {{- include "rpi.customCACerts.envVar" . | nindent 8 }}
+        {{- with $cfg.resources }}
+        resources:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: mcp
+          initialDelaySeconds: 20
+          periodSeconds: 30
+          failureThreshold: 5
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: mcp
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          failureThreshold: 3
+        volumeMounts:
+        - name: tmp
+          mountPath: /tmp
+        {{- include "rpi.customCACerts.volumeMount" . | nindent 8 }}
+      volumes:
+      - name: tmp
+        emptyDir: {}
+      {{- include "rpi.customCACerts.volume" . | nindent 6 }}
+      {{- if .Values.nodeSelector.enabled }}
+      nodeSelector:
+        {{ .Values.nodeSelector.key }}: {{ .Values.nodeSelector.value }}
+      {{- end }}
+      {{- if .Values.tolerations.enabled }}
+      tolerations:
+        - effect: NoSchedule
+          key: {{ .Values.nodeSelector.key }}
+          operator: Equal
+          value: {{ .Values.nodeSelector.value }}
+      {{- end }}
+{{- end }}

@@ -135,8 +135,9 @@ spec:
             matchLabels:
               app.kubernetes.io/name: {{ $name }}
       {{- end }}
-      {{- if eq (include "rpi.cloudSqlProxy.enabled" .) "true" }}
+      {{- if or (eq (include "rpi.cloudSqlProxy.enabled" .) "true") (eq (include "rpi.telemetry.enabled" .) "true") }}
       initContainers:
+        {{- include "rpi.otel.initContainer" (dict "root" .) | nindent 8 }}
         {{- include "rpi.block.cloudSqlProxy.sidecar" . | nindent 8 }}
       {{- end }}
       containers:
@@ -175,11 +176,13 @@ spec:
           value: redpoint-mercury
         - name: ClusterEnvironment__UserManagement__Keycloak__ClientId
           value: rpi-service
+        {{- if not (eq .Values.secretsManagement.provider "sdk") }}
         - name: ClusterEnvironment__UserManagement__Keycloak__ClientSecret
           valueFrom:
             secretKeyRef:
               name: {{ include "rpi.secrets.secretName" . | quote }}
               key: CDP_Keycloak_Client_Secret
+        {{- end }}
         {{- end }}
         - name: Logging__LogLevel__Default
           value: {{ $cfg.logging.default | quote }}
@@ -210,14 +213,14 @@ spec:
         {{- end }}
         - name: ClusterEnvironment__OperationalDatabase__ConnectionSettings__IsUsingCredentials
           value: "true"
-        - name: ClusterEnvironment__OperationalDatabase__ConnectionSettings__DatabaseSchema
-          value: {{ .Values.databases.operational.databaseSchema | default "dbo" | quote }}
         - name: ClusterEnvironment__OperationalDatabase__ConnectionSettings__SQLServerSettings__Encrypt
           value: {{ .Values.databases.operational.encrypt | quote }}
         - name: ClusterEnvironment__OperationalDatabase__ConnectionSettings__SQLServerSettings__TrustServerCertificate
           value: "true"
         {{- with (include "rpi.secrets.sdk.envvars" . | trim) }}{{- . | nindent 8 }}{{- end }}
+        {{- with (include "rpi.secrets.optional.envvars" (dict "root" . "name" "deploymentapi") | trim) }}{{- . | nindent 8 }}{{- end }}
         {{- with (include "rpi.cloudidentity.envvars" . | trim) }}{{- . | nindent 8 }}{{- end }}
+        {{- with (include "rpi.otel.envvars" (dict "root" . "name" "deploymentapi") | trim) }}{{- . | nindent 8 }}{{- end }}
         {{- with (include "rpi.cloudidentity.awsAccessKeyEnvvars" . | trim) }}{{- . | nindent 8 }}{{- end }}
         {{- include "rpi.customCACerts.envVar" . | nindent 8 }}
         {{- if eq .Values.databases.operational.provider "sqlserver" }}
@@ -286,6 +289,7 @@ spec:
         {{- end }}
         {{- end }}
         volumeMounts:
+          {{- include "rpi.otel.volumeMount" (dict "root" .) | nindent 10 }}
           - name: tempstore
             mountPath: /tmp
           {{- if $cfg.templateTenant.useTemplateFiles }}
@@ -300,6 +304,7 @@ spec:
             readOnly: true
           {{- end }}
       volumes:
+        {{- include "rpi.otel.volume" (dict "root" .) | nindent 8 }}
         - name: tempstore
           emptyDir: {}
         {{- if $cfg.templateTenant.useTemplateFiles }}

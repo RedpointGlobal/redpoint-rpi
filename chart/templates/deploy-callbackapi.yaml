@@ -1,5 +1,8 @@
 {{- $cfg := fromYaml (include "rpi.merged.service" (dict "root" . "name" "callbackapi")) -}}
 {{- $secCtx := fromYaml (include "rpi.merged.securityContext" .) -}}
+{{- $liveness := fromYaml (include "rpi.merged.livenessProbe" .) -}}
+{{- $readiness := fromYaml (include "rpi.merged.readinessProbe" .) -}}
+{{- $startup := fromYaml (include "rpi.merged.startupProbe" .) -}}
 {{- $topo := fromYaml (include "rpi.merged.topologySpreadConstraints" .) -}}
 {{- $diag := fromYaml (include "rpi.merged.diagnosticsMode" .) -}}
 {{- $rtCfg := fromYaml (include "rpi.merged.service" (dict "root" . "name" "realtimeapi")) -}}
@@ -182,8 +185,9 @@ spec:
             matchLabels:
               app.kubernetes.io/name: {{ $name }}
       {{- end }}
-      {{- if eq (include "rpi.cloudSqlProxy.enabled" .) "true" }}
+      {{- if or (eq (include "rpi.cloudSqlProxy.enabled" .) "true") (eq (include "rpi.telemetry.enabled" .) "true") }}
       initContainers:
+        {{- include "rpi.otel.initContainer" (dict "root" .) | nindent 8 }}
         {{- include "rpi.block.cloudSqlProxy.sidecar" . | nindent 8 }}
       {{- end }}
       containers:
@@ -254,8 +258,6 @@ spec:
           value: {{  $diag.dotNetTools.path  | quote }}
         - name: RPI__Diagnostics__UseDotNetTools__UseCounters
           value: {{ $diag.dotNetTools.useCounters | quote }}
-        - name: RPI__Diagnostics__UseDotNetTools__CounterProviderList
-          value: '["System.Runtime", "Microsoft.Extensions.Diagnostics.ResourceMonitoring"]'
         - name: RPI__Diagnostics__UseDotNetTools__UseGcDump
           value: {{ $diag.dotNetTools.useGcDump | quote }}
         {{- end }}
@@ -275,12 +277,11 @@ spec:
         - name: CallbackServiceConfig__QueueProvider__CallbackServiceQueuePath
           value: "{{ $rtCfg.queueProvider.queueNames.callbackServiceQueuePath }}/{{ $rtCfg.queueProvider.queueNames.callbackServiceQueuePath }}"
         {{- end }}
-        - name: CallbackServiceConfig__QueueProvider__CallbackServiceQueueSettings__AllowedHosts
-          value: "*"
         - name: CallbackServiceConfig__QueueProvider__ChannelLabel
           value: {{ $cfg.channelLabel | quote }}
         {{- with (include "rpi.secrets.sdk.envvars" . | trim) }}{{- . | nindent 8 }}{{- end }}
         {{- with (include "rpi.cloudidentity.envvars" . | trim) }}{{- . | nindent 8 }}{{- end }}
+        {{- with (include "rpi.otel.envvars" (dict "root" . "name" "callbackapi") | trim) }}{{- . | nindent 8 }}{{- end }}
         {{- with (include "rpi.cloudidentity.awsAccessKeyEnvvars" . | trim) }}{{- . | nindent 8 }}{{- end }}
         {{- include "rpi.customCACerts.envVar" . | nindent 8 }}
         {{- if (($dw.bigquery | default dict).enabled | default false) }}
@@ -480,6 +481,7 @@ spec:
         - name: http
           containerPort: 8080
         {{- include "rpi.container.securityContext" (dict "sc" $secCtx) | nindent 8 }}
+        {{- include "rpi.block.probes" (dict "liveness" $liveness "readiness" $readiness "startup" $startup "enabled" $cfg.enableProbes) | nindent 8 }}
         {{- if (($dw.bigquery | default dict).enabled | default false) }}
         lifecycle:
           postStart:
@@ -511,6 +513,7 @@ spec:
           {{- end }}
         {{- end }}
         volumeMounts:
+          {{- include "rpi.otel.volumeMount" (dict "root" .) | nindent 10 }}
           - name: tempstore
             mountPath: /tmp
           {{- if (($dw.bigquery | default dict).enabled | default false) }}
@@ -548,6 +551,7 @@ spec:
           {{- include "rpi.customCACerts.volumeMount" . | nindent 10 }}
           {{- include "rpi.cloudidentity.googleVolumeMounts" . | nindent 10 }}
       volumes:
+        {{- include "rpi.otel.volume" (dict "root" .) | nindent 8 }}
         - name: tempstore
           emptyDir: {}
         {{- if (($dw.bigquery | default dict).enabled | default false) }}
@@ -730,13 +734,14 @@ spec:
       serviceAccountName: {{ include "rpi.serviceAccountName" (dict "root" $ "name" $instanceName "cfg" $cfg) }}
       {{- include "rpi.pod.securityContext" (dict "sc" $secCtx) | nindent 6 }}
       terminationGracePeriodSeconds: 120
-      {{- if eq (include "rpi.cloudSqlProxy.enabled" $) "true" }}
+      {{- if or (eq (include "rpi.cloudSqlProxy.enabled" $) "true") (eq (include "rpi.telemetry.enabled" $) "true") }}
       initContainers:
+        {{- include "rpi.otel.initContainer" (dict "root" $) | nindent 8 }}
         {{- include "rpi.block.cloudSqlProxy.sidecar" $ | nindent 8 }}
       {{- end }}
       containers:
       - env:
-        {{- with (include "rpi.commonEnvVars" . | trim) }}{{- . | nindent 8 }}{{- end }}
+        {{- with (include "rpi.commonEnvVars" $ | trim) }}{{- . | nindent 8 }}{{- end }}
         {{- if $.Values.global.deployment.podTimezone }}
         - name: TZ
           value: {{ $.Values.global.deployment.podTimezone | quote }}
@@ -800,8 +805,6 @@ spec:
           value: {{  $diag.dotNetTools.path  | quote }}
         - name: RPI__Diagnostics__UseDotNetTools__UseCounters
           value: {{ $diag.dotNetTools.useCounters | quote }}
-        - name: RPI__Diagnostics__UseDotNetTools__CounterProviderList
-          value: '["System.Runtime", "Microsoft.Extensions.Diagnostics.ResourceMonitoring"]'
         - name: RPI__Diagnostics__UseDotNetTools__UseGcDump
           value: {{ $diag.dotNetTools.useGcDump | quote }}
         {{- end }}
@@ -821,12 +824,11 @@ spec:
         - name: CallbackServiceConfig__QueueProvider__CallbackServiceQueuePath
           value: "{{ $rtCfg.queueProvider.queueNames.callbackServiceQueuePath }}/{{ $rtCfg.queueProvider.queueNames.callbackServiceQueuePath }}"
         {{- end }}
-        - name: CallbackServiceConfig__QueueProvider__CallbackServiceQueueSettings__AllowedHosts
-          value: "*"
         - name: CallbackServiceConfig__QueueProvider__ChannelLabel
           value: {{ $cfg.channelLabel | quote }}
         {{- include "rpi.secrets.sdk.envvars" $ | nindent 8 }}
         {{- include "rpi.cloudidentity.envvars" $ | nindent 8 }}
+        {{- with (include "rpi.otel.envvars" (dict "root" $ "name" "callbackapi") | trim) }}{{- . | nindent 8 }}{{- end }}
         {{- include "rpi.cloudidentity.awsAccessKeyEnvvars" $ | nindent 8 }}
         {{- include "rpi.customCACerts.envVar" $ | nindent 8 }}
         {{- if (($dw.bigquery | default dict).enabled | default false) }}
@@ -1024,6 +1026,7 @@ spec:
         - name: http
           containerPort: 8080
         {{- include "rpi.container.securityContext" (dict "sc" $secCtx) | nindent 8 }}
+        {{- include "rpi.block.probes" (dict "liveness" $liveness "readiness" $readiness "startup" $startup "enabled" $cfg.enableProbes) | nindent 8 }}
         {{- if (($dw.bigquery | default dict).enabled | default false) }}
         lifecycle:
           postStart:
@@ -1055,6 +1058,7 @@ spec:
           {{- end }}
         {{- end }}
         volumeMounts:
+          {{- include "rpi.otel.volumeMount" (dict "root" $) | nindent 10 }}
           {{- if eq $.Values.global.deployment.platform "google"}}
           {{- if and $.Values.cloudIdentity.enabled $.Values.cloudIdentity.google.configMapName }}
           - name: {{ $.Values.cloudIdentity.google.configMapName }}
@@ -1079,6 +1083,7 @@ spec:
           {{- end }}
           {{- include "rpi.customCACerts.volumeMount" $ | nindent 10 }}
       volumes:
+        {{- include "rpi.otel.volume" (dict "root" $) | nindent 8 }}
       {{- if eq $.Values.global.deployment.platform "google"}}
       {{- if and $.Values.cloudIdentity.enabled $.Values.cloudIdentity.google.configMapName }}
         - name: {{ $.Values.cloudIdentity.google.configMapName | quote }}

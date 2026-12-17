@@ -1,8 +1,9 @@
 {{- $npCfg := fromYaml (include "rpi.merged.networkPolicy" .) -}}
 {{- $rtCfg := fromYaml (include "rpi.merged.service" (dict "root" . "name" "realtimeapi")) -}}
 {{- $execCfg := fromYaml (include "rpi.merged.service" (dict "root" . "name" "executionservice")) -}}
+{{- $lxCfg := fromYaml (include "rpi.merged.service" (dict "root" . "name" "luxsci")) -}}
+{{- $ingCfg := fromYaml (include "rpi.merged.ingress" .) -}}
 {{- if $npCfg.enabled }}
-# Default deny all ingress traffic in the namespace
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -16,7 +17,6 @@ spec:
     - Ingress
 
 ---
-# Allow ingress controller to reach API services
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -40,9 +40,15 @@ spec:
     - Ingress
   ingress:
     - from:
+        {{- if $ingCfg.controller.enabled }}
+        - podSelector:
+            matchLabels:
+              app.kubernetes.io/name: nginx-{{ .Release.Namespace }}
+        {{- else }}
         - podSelector:
             matchLabels:
               app.kubernetes.io/name: ingress-nginx
+        {{- end }}
       ports:
         - protocol: TCP
           port: 80
@@ -50,7 +56,6 @@ spec:
           port: 8080
 
 ---
-# Allow inter-service communication within RPI
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -60,20 +65,84 @@ metadata:
     {{- include "redpoint-rpi.componentLabels" (dict "root" . "name" "allow-rpi-internal" "component" "network-policy") | nindent 4 }}
 spec:
   podSelector:
-    matchLabels:
-      app.kubernetes.io/part-of: rpi
-      app.kubernetes.io/part-of: smartactivation
+    matchExpressions:
+      - key: app.kubernetes.io/part-of
+        operator: In
+        values:
+          - rpi
+          - smartactivation
+      {{- if $lxCfg.enabled }}
+      - key: app.kubernetes.io/name
+        operator: NotIn
+        values:
+          - rpi-luxsci
+      {{- end }}
   policyTypes:
     - Ingress
   ingress:
     - from:
         - podSelector:
-            matchLabels:
-              app.kubernetes.io/part-of: rpi
-              app.kubernetes.io/part-of: smartactivation
+            matchExpressions:
+              - key: app.kubernetes.io/part-of
+                operator: In
+                values:
+                  - rpi
+                  - smartactivation
+
+{{- if $lxCfg.enabled }}
+---
+# The LuxSci API has no authentication, so only the RPI services that call it are admitted.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-rpi-to-luxsci
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "redpoint-rpi.componentLabels" (dict "root" . "name" "allow-rpi-to-luxsci" "component" "network-policy") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: rpi-luxsci
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app.kubernetes.io/name
+                operator: In
+                values:
+                  - rpi-executionservice
+                  - rpi-queuereader
+                  - rpi-interactionapi
+      ports:
+        - protocol: TCP
+          port: 8080
+
+{{- if $npCfg.restrictRpiEgress }}
+---
+# LuxSci delivers reports through SFTP, which has a fixed port of 22.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-luxsci-sftp-egress
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "redpoint-rpi.componentLabels" (dict "root" . "name" "allow-luxsci-sftp-egress" "component" "network-policy") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: rpi-luxsci
+  policyTypes:
+    - Egress
+  egress:
+    - ports:
+        - protocol: TCP
+          port: 22
+{{- end }}
+{{- end }}
 
 ---
-# Allow Redis access from services that need it
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -96,15 +165,17 @@ spec:
   ingress:
     - from:
         - podSelector:
-            matchLabels:
-              app.kubernetes.io/part-of: rpi
-              app.kubernetes.io/part-of: smartactivation
+            matchExpressions:
+              - key: app.kubernetes.io/part-of
+                operator: In
+                values:
+                  - rpi
+                  - smartactivation
       ports:
         - protocol: TCP
           port: 6379
 
 ---
-# Allow RabbitMQ access from services that need it
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -120,7 +191,6 @@ spec:
         values:
           - rpi-realtimeapi-rabbitmq
           - rpi-queuereader-rabbitmq
-          - cdp-messageq
   policyTypes:
     - Ingress
   ingress:
@@ -128,7 +198,6 @@ spec:
         - podSelector:
             matchLabels:
               app.kubernetes.io/part-of: rpi
-              app.kubernetes.io/part-of: smartactivation
       ports:
         - protocol: TCP
           port: 5672
@@ -136,7 +205,6 @@ spec:
           port: 15672
 
 ---
-# Allow Prometheus scraping if custom metrics are enabled
 {{- if or .Values.customMetrics.enabled $rtCfg.customMetrics.enabled $execCfg.customMetrics.enabled }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -147,9 +215,12 @@ metadata:
     {{- include "redpoint-rpi.componentLabels" (dict "root" . "name" "allow-prometheus-scrape" "component" "network-policy") | nindent 4 }}
 spec:
   podSelector:
-    matchLabels:
-      app.kubernetes.io/part-of: rpi
-      app.kubernetes.io/part-of: smartactivation
+    matchExpressions:
+      - key: app.kubernetes.io/part-of
+        operator: In
+        values:
+          - rpi
+          - smartactivation
   policyTypes:
     - Ingress
   ingress:
@@ -160,7 +231,6 @@ spec:
 
 {{- if $npCfg.allowDNS }}
 ---
-# Allow DNS resolution for all pods
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -170,9 +240,14 @@ metadata:
     {{- include "redpoint-rpi.componentLabels" (dict "root" . "name" "allow-dns" "component" "network-policy") | nindent 4 }}
 spec:
   podSelector:
-    matchLabels:
-      app.kubernetes.io/part-of: rpi
-      app.kubernetes.io/part-of: smartactivation
+    matchExpressions:
+      - key: app.kubernetes.io/part-of
+        operator: In
+        values:
+          {{- if $npCfg.restrictRpiEgress }}
+          - rpi
+          {{- end }}
+          - smartactivation
   policyTypes:
     - Egress
   egress:
@@ -185,8 +260,6 @@ spec:
 {{- end }}
 
 ---
-# Default deny all egress traffic to enforce least-privilege networking.
-# Explicit egress policies below allow only necessary outbound communication.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -196,14 +269,18 @@ metadata:
     {{- include "redpoint-rpi.componentLabels" (dict "root" . "name" "default-deny-egress" "component" "network-policy") | nindent 4 }}
 spec:
   podSelector:
-    matchLabels:
-      app.kubernetes.io/part-of: rpi
-      app.kubernetes.io/part-of: smartactivation
+    matchExpressions:
+      - key: app.kubernetes.io/part-of
+        operator: In
+        values:
+          {{- if $npCfg.restrictRpiEgress }}
+          - rpi
+          {{- end }}
+          - smartactivation
   policyTypes:
     - Egress
 
 ---
-# Allow egress between RPI internal services
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -213,20 +290,27 @@ metadata:
     {{- include "redpoint-rpi.componentLabels" (dict "root" . "name" "allow-rpi-internal-egress" "component" "network-policy") | nindent 4 }}
 spec:
   podSelector:
-    matchLabels:
-      app.kubernetes.io/part-of: rpi
-      app.kubernetes.io/part-of: smartactivation
+    matchExpressions:
+      - key: app.kubernetes.io/part-of
+        operator: In
+        values:
+          {{- if $npCfg.restrictRpiEgress }}
+          - rpi
+          {{- end }}
+          - smartactivation
   policyTypes:
     - Egress
   egress:
     - to:
         - podSelector:
-            matchLabels:
-              app.kubernetes.io/part-of: rpi
+            matchExpressions:
+              - key: app.kubernetes.io/part-of
+                operator: In
+                values:
+                  - rpi
+                  - smartactivation
 
 ---
-# Allow egress to external databases and cloud services (HTTPS)
-# This permits outbound connections to databases, cloud APIs, and SMTP.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -236,36 +320,47 @@ metadata:
     {{- include "redpoint-rpi.componentLabels" (dict "root" . "name" "allow-external-egress" "component" "network-policy") | nindent 4 }}
 spec:
   podSelector:
-    matchLabels:
-      app.kubernetes.io/part-of: rpi
-      app.kubernetes.io/part-of: smartactivation
+    matchExpressions:
+      - key: app.kubernetes.io/part-of
+        operator: In
+        values:
+          {{- if $npCfg.restrictRpiEgress }}
+          - rpi
+          {{- end }}
+          - smartactivation
   policyTypes:
     - Egress
   egress:
-    # Allow HTTPS egress (cloud APIs, external services)
+    # HTTPS
     - ports:
         - protocol: TCP
           port: 443
-    # Allow database egress (SQL Server)
+    # SQL Server
     - ports:
         - protocol: TCP
           port: 1433
-    # Allow database egress (PostgreSQL)
+    # PostgreSQL
     - ports:
         - protocol: TCP
           port: 5432
-    # Allow database egress (MongoDB)
+    # MongoDB
     - ports:
         - protocol: TCP
           port: 27017
-    # Allow SMTP egress
+    # SMTP
     - ports:
         - protocol: TCP
           port: {{ .Values.SMTPSettings.SMTP_Port | default 587 }}
+    {{- with $npCfg.additionalEgressPorts }}
+    # networkPolicy.additionalEgressPorts
+    - ports:
+        {{- range . }}
+        - protocol: TCP
+          port: {{ . }}
+        {{- end }}
+    {{- end }}
 
 ---
-# Block access to cloud instance metadata endpoints (169.254.169.254)
-# Prevents SSRF attacks from reaching cloud provider metadata services.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -275,9 +370,14 @@ metadata:
     {{- include "redpoint-rpi.componentLabels" (dict "root" . "name" "deny-cloud-metadata" "component" "network-policy") | nindent 4 }}
 spec:
   podSelector:
-    matchLabels:
-      app.kubernetes.io/part-of: rpi
-      app.kubernetes.io/part-of: smartactivation
+    matchExpressions:
+      - key: app.kubernetes.io/part-of
+        operator: In
+        values:
+          {{- if $npCfg.restrictRpiEgress }}
+          - rpi
+          {{- end }}
+          - smartactivation
   policyTypes:
     - Egress
   egress:
@@ -286,4 +386,37 @@ spec:
             cidr: 0.0.0.0/0
             except:
               - 169.254.169.254/32
+{{- if and .Values.cloudIdentity.enabled (eq .Values.global.deployment.platform "google") }}
+
+---
+# GKE Workload Identity issues the services' tokens from the GKE metadata server on 80 and 8080.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: allow-workload-identity-metadata
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "redpoint-rpi.componentLabels" (dict "root" . "name" "allow-workload-identity-metadata" "component" "network-policy") | nindent 4 }}
+spec:
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/part-of
+        operator: In
+        values:
+          {{- if $npCfg.restrictRpiEgress }}
+          - rpi
+          {{- end }}
+          - smartactivation
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 169.254.169.254/32
+      ports:
+        - protocol: TCP
+          port: 80
+        - protocol: TCP
+          port: 8080
+{{- end }}
 {{- end }}

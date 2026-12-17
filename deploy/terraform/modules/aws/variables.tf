@@ -41,6 +41,87 @@ variable "ingress_domain" {
   type        = string
 }
 
+variable "enable_luxsci" {
+  description = "Deploy the LuxSci email service."
+  type        = bool
+  default     = false
+}
+
+variable "luxsci_integration_host" {
+  description = "LuxSci API host. Required when enable_luxsci is true."
+  type        = string
+  default     = ""
+}
+
+variable "luxsci_users" {
+  description = "LuxSci users the service sends as. Each password goes in the RPI Secret as LuxSci_User_<uid>_Password."
+  type = list(object({
+    username = string
+    uid      = string
+  }))
+  default = []
+}
+
+variable "luxsci_postgres_host" {
+  description = "PostgreSQL server for LuxSci. Required when enable_luxsci is true."
+  type        = string
+  default     = ""
+}
+
+variable "luxsci_postgres_username" {
+  description = "PostgreSQL role for LuxSci. Required when enable_luxsci is true."
+  type        = string
+  default     = ""
+}
+
+variable "luxsci_sftp_host" {
+  description = "SFTP host LuxSci uploads reports to. Required when enable_luxsci is true."
+  type        = string
+  default     = ""
+}
+
+variable "luxsci_sftp_upload_username" {
+  description = "SFTP identity LuxSci uploads with. Required when enable_luxsci is true."
+  type        = string
+  default     = ""
+}
+
+variable "luxsci_sftp_access_username" {
+  description = "SFTP identity the LuxSci service connects with. Required when enable_luxsci is true."
+  type        = string
+  default     = ""
+}
+
+variable "luxsci_sqs_input_queue_url" {
+  description = "LuxSci input queue URL. Required when enable_luxsci is true."
+  type        = string
+  default     = ""
+}
+
+variable "luxsci_sns_output_topic_arn" {
+  description = "LuxSci output topic ARN. Required when enable_luxsci is true."
+  type        = string
+  default     = ""
+}
+
+variable "luxsci_rpi_queue_urls" {
+  description = "RPI's five queues subscribed to the LuxSci output topic. Required when enable_luxsci is true."
+  type = object({
+    send_result = string
+    delivery    = string
+    engagement  = string
+    disposition = string
+    suppression = string
+  })
+  default = {
+    send_result = ""
+    delivery    = ""
+    engagement  = ""
+    disposition = ""
+    suppression = ""
+  }
+}
+
 variable "rds_instance_class" {
   description = "RDS instance class for the SQL Server Express database."
   type        = string

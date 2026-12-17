@@ -155,8 +155,6 @@ spec:
             {{- end }}
           {{- end }}
           env:
-            # Boot rabbit under its per-pod FQDN so .NET clients can
-            # resolve the cluster nodename it advertises.
             - name: POD_NAME
               valueFrom: { fieldRef: { fieldPath: metadata.name } }
             - name: POD_NAMESPACE
@@ -303,7 +301,6 @@ spec:
         {{- include "redpoint-rpi.componentLabels" (dict "root" . "name" $RealtimeapiMQ  "component" "messaging") | nindent 8 }}
         app.kubernetes.io/version: {{ .Values.global.deployment.images.tag | quote }}
     spec:
-      terminationGracePeriodSeconds: 90
       {{- if .Values.global.deployment.images.imagePullSecret.enabled }}
       imagePullSecrets:
         - name: {{ .Values.global.deployment.images.imagePullSecret.name }}
@@ -379,8 +376,6 @@ spec:
             {{- end }}
           {{- end }}
           env:
-            # Boot rabbit under its per-pod FQDN so .NET clients can
-            # resolve the cluster nodename it advertises.
             - name: POD_NAME
               valueFrom: { fieldRef: { fieldPath: metadata.name } }
             - name: POD_NAMESPACE

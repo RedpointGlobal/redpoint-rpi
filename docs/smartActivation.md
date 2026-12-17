@@ -47,7 +47,8 @@ overrides file.
 | `CDP_Keycloak_Admin_Password` | Keycloak administrator password (`keycloak.username`) |
 | `CDP_Keycloak_Client_Secret` | Keycloak client secret for the `rpi-service` client |
 | `CDP_Mongo_ConnectionString` | Connection string of the Smart Activation MongoDB database |
-| `CDP_RabbitMQ_Password` | Password of the Smart Activation message queue |
+| `RPI_IntegrationAPI_OAuth_ClientSecret` | Secret of the Integration API OAuth client `integrationapi.oauthClientId`, only with `integrationapi.enableOAuth: true`. With the `rpiwebapi` client and `secretsManagement.rpiWebApiClientSecret: true`, the same value as `RPI_WebApi_Client_Secret` |
+| `SMTP_Password` | Password of the mail account in `SMTPSettings.SMTP_Username` |
 
 Then add the following to your overrides file. Only the usernames and
 database name are configuration; the matching passwords come from the
@@ -60,14 +61,19 @@ smartActivation:
 # Integration API service account (must match the RPI service account)
 integrationapi:
   username: admin@noemail.com
+  # Sign in with an Integration API OAuth client (Secret key RPI_IntegrationAPI_OAuth_ClientSecret)
+  enableOAuth: false
+  oauthClientId: rpiwebapi
 
 # Web UI administrator
 authservice:
   default_username: admin@noemail.com
 
-# Keycloak administrator
+# Keycloak administrator and database
 keycloak:
   username: admin@noemail.com
+  # Created on the operational database server; Keycloak signs in with the
+  # operational login (Operations_Database_Server_Username / _Password).
   database_name: keycloak
 
 # Smart Activation operational database (MongoDB)
@@ -94,7 +100,6 @@ When Smart Activation is enabled, the following services are deployed to your RP
 | `cdp-initservice` | Database initialization |
 | `keycloak` | Identity provider |
 | `cdp-maintenanceservice` | Background maintenance |
-| `cdp-messageq` | Message queue |
 | `cdp-servicesapi` | Core API |
 | `cdp-socketio` | Real-time websocket |
 | `cdp-ui` | Web UI |
@@ -118,6 +123,25 @@ ingress:
 ```
 
 The UI will be available at `https://rpi-webui.<your-domain>`.
+
+### 4. Override Images (optional)
+
+Smart Activation images are overridden the same way as RPI images, keyed by service:
+`cdp-authservice`, `cdp-cache`, `cdp-init`, `cdp-keycloak`, `cdp-maintenance`,
+`cdp-servicesapi`, `cdp-socketio` and `cdp-ui`.
+
+```yaml
+global:
+  deployment:
+    images:
+      overrides:
+        cdp-authservice: myregistry.example.com/cdp/authservice:1.2.3
+      nameOverrides:
+        cdp-ui: custom-cdp-ui
+```
+
+`overrides` sets the full image. `nameOverrides` replaces the image name and keeps the
+registry and tag.
 
 ---
 
@@ -200,4 +224,4 @@ For RPI application issues, contact [support@redpointglobal.com](mailto:support@
 > **Scope of Support:** Redpoint supports RPI application issues. Kubernetes infrastructure, networking, and external system configuration fall outside our support scope. Consult your IT infrastructure team or relevant technical forums for those.
 
 ---
-<sub>Redpoint Interaction v7.8 | [Helm Assistant](https://rpi-helm-assistant.redpointcdp.com) | [Support](mailto:support@redpointglobal.com) | [redpointglobal.com](https://www.redpointglobal.com)</sub>
+<sub>Redpoint Interaction v7.9 | [Helm Assistant](https://rpi-helm-assistant.redpointcdp.com) | [Support](mailto:support@redpointglobal.com) | [redpointglobal.com](https://www.redpointglobal.com)</sub>

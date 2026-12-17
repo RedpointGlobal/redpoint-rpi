@@ -3,7 +3,7 @@
 
 [< Back to Home](../README.md)
 
-RPI services are exposed to external traffic through Kubernetes Ingress resources. The chart supports three ingress approaches depending on your infrastructure.
+RPI services are exposed to external traffic through Kubernetes Ingress resources.
 
 ---
 
@@ -420,4 +420,4 @@ cert-manager watches the Ingress, provisions the certificate, and stores it in t
 - [cert-manager docs](https://cert-manager.io/docs/) - Automated certificate management
 
 ---
-<sub>Redpoint Interaction v7.8 | [Helm Assistant](https://rpi-helm-assistant.redpointcdp.com) | [Support](mailto:support@redpointglobal.com) | [redpointglobal.com](https://www.redpointglobal.com)</sub>
+<sub>Redpoint Interaction v7.9 | [Helm Assistant](https://rpi-helm-assistant.redpointcdp.com) | [Support](mailto:support@redpointglobal.com) | [redpointglobal.com](https://www.redpointglobal.com)</sub>

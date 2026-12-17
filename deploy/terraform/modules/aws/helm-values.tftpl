@@ -64,3 +64,39 @@ realtimeapi:
 # Optional Features
 # See docs/secrets-management.md and the Helm Assistant Reference tab
 # ----------------------------------------------------------
+%{ if enable_luxsci ~}
+
+# ----------------------------------------------------------
+# LuxSci
+# ----------------------------------------------------------
+luxsci:
+  enabled: true
+  messaging:
+    provider: amazonsqs
+  postgres:
+    reuseOperational: false
+    host: "${luxsci_postgres_host}"
+    username: "${luxsci_postgres_username}"
+  integration:
+    host: "${luxsci_integration_host}"
+  users:
+%{ for u in luxsci_users ~}
+    - username: "${u.username}"
+      uid: "${u.uid}"
+%{ endfor ~}
+  sftp:
+    host: "${luxsci_sftp_host}"
+    uploadUsername: "${luxsci_sftp_upload_username}"
+    accessUsername: "${luxsci_sftp_access_username}"
+  sqs:
+    region: "${region}"
+    inputQueueUrl: "${luxsci_sqs_input_queue_url}"
+    outputTopicArn: "${luxsci_sns_output_topic_arn}"
+  luxsciPlugin:
+    sqs:
+      outputSendResultQueueUrl: "${luxsci_rpi_queue_urls.send_result}"
+      outputDeliveryQueueUrl: "${luxsci_rpi_queue_urls.delivery}"
+      outputEngagementQueueUrl: "${luxsci_rpi_queue_urls.engagement}"
+      outputDispositionQueueUrl: "${luxsci_rpi_queue_urls.disposition}"
+      outputSuppressionQueueUrl: "${luxsci_rpi_queue_urls.suppression}"
+%{ endif ~}

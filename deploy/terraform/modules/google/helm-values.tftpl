@@ -57,3 +57,30 @@ ingress:
 # Optional Features
 # See docs/secrets-management.md and the Helm Assistant Reference tab
 # ----------------------------------------------------------
+%{ if enable_luxsci ~}
+
+# ----------------------------------------------------------
+# LuxSci
+# ----------------------------------------------------------
+luxsci:
+  enabled: true
+  messaging:
+    provider: googlepubsub
+  postgres:
+    reuseOperational: false
+    host: "${luxsci_postgres_host}"
+    username: "${luxsci_postgres_username}"
+  integration:
+    host: "${luxsci_integration_host}"
+  users:
+%{ for u in luxsci_users ~}
+    - username: "${u.username}"
+      uid: "${u.uid}"
+%{ endfor ~}
+  sftp:
+    host: "${luxsci_sftp_host}"
+    uploadUsername: "${luxsci_sftp_upload_username}"
+    accessUsername: "${luxsci_sftp_access_username}"
+  pubsub:
+    projectId: "${project_id}"
+%{ endif ~}

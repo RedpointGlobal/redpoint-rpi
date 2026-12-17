@@ -5,7 +5,7 @@
     "_generator": {
       "name": "bicep",
       "version": "0.42.1.51946",
-      "templateHash": "14287201401727480908"
+      "templateHash": "17213310790842037142"
     }
   },
   "parameters": {
@@ -24,7 +24,7 @@
     },
     "imageTag": {
       "type": "string",
-      "defaultValue": "7.8.20261215.1238",
+      "defaultValue": "7.9.20261211.858",
       "metadata": {
         "description": "RPI container image tag"
       }
@@ -691,7 +691,7 @@
             "_generator": {
               "name": "bicep",
               "version": "0.42.1.51946",
-              "templateHash": "15273385908058410635"
+              "templateHash": "1758263031603097708"
             }
           },
           "parameters": {
@@ -926,10 +926,6 @@
               {
                 "name": "ClusterEnvironment__OperationalDatabase__ConnectionSettings__IsUsingCredentials",
                 "value": "true"
-              },
-              {
-                "name": "ClusterEnvironment__OperationalDatabase__ConnectionSettings__DatabaseSchema",
-                "value": "dbo"
               },
               {
                 "name": "ClusterEnvironment__OperationalDatabase__ConnectionSettings__SQLServerSettings__Encrypt",

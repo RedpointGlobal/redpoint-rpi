@@ -1,264 +1,248 @@
 ![redpoint_logo](../chart/images/redpoint.png)
-# Upgrading from v7.7 to v7.8
+# Upgrading from v7.8 to v7.9
 
 [< Back to Home](../README.md)
 
-This guide covers upgrading an existing RPI v7.7 Helm deployment to v7.8. If you're deploying RPI for the first time, see the [Greenfield Installation](greenfield.md) guide instead.
+This guide covers upgrading an existing RPI v7.8 Helm deployment to v7.9. If you're deploying RPI for the first time, see the [Greenfield Installation](greenfield.md) guide instead.
 
-> **Not ready to upgrade?** The `release/v7.7` branch remains available on GitHub for critical fixes. You can stay on v7.7 as long as needed.
+> **Not ready to upgrade?** The v7.8 chart on the `main` branch remains available for critical fixes. You can stay on v7.8 as long as needed.
 
 ---
 
 <details>
-<summary><strong style="font-size:1.25em;">What Changed in the Helm Chart</strong></summary>
+<summary><strong style="font-size:1.25em;">Helm Chart Changes</strong></summary>
 
-v7.8 is designed to preserve existing v7.7 configuration. Most existing overrides require no changes. A small number of settings have changed behavior or been removed; these are identified below. In particular, BigQuery service account connections continue to use the existing ConfigMap and key (see Changed in v7.8 and the checklist below).
+Most v7.8 overrides work unchanged. **Breaking** changes need an edit before you upgrade. **Behavior** changes need no edit but work differently. **New** features are off until you turn them on, and new RPI settings use RPI's defaults. **Chart update** means the chart deploys or configures a component differently. [Chart Updates](#chart-updates) says what to check.
 
-| Area | Change |
-|:---|:---|
-| Google Cloud SQL | Passwordless IAM connectivity via the Cloud SQL Auth Proxy |
-| BigQuery | Data-warehouse support with keyless Workload Identity |
-| Realtime API | Expanded geolocation, identity, profile/ML processing, integration, and operational configuration |
-| Interaction API | Expanded auth/security, logging, integration, and operational configuration |
-| Queue Reader | Expanded logging, integration, distributed-processing, and operational configuration |
-| RPI NLP | Trace logging for NLP request/response diagnostics |
-| Twilio Messaging | New opt-in SMS service (`twiliomessaging.enabled`) |
+| Area | Change | Type |
+|:---|:---|:---|
+| Redpoint AI | `redpointAI.enabled`, `naturalLanguage`, `cognitiveSearch`, `modelStorage` and `logging` move under `redpointAI.model` and `redpointAI.nlp` | Breaking |
+| Execution Service memory | If your overrides set `executionservice.resources.limits.memory` below 3Gi, the Execution Service accepts no work. The chart default is 3Gi, the minimum for production | Breaking |
+| Execution Service concurrency | Each replica runs the smaller of `maxThreadsPerExecutionService` and its memory limit divided by 256Mi, so the default 3Gi runs 12 | Behavior |
+| Execution Service shutdown | A stopping pod hands its running tasks to another replica instead of waiting for them. New `shutdown.drainSeconds` (default 0) and `shutdown.stopTimeoutSeconds` (default 400). The grace period default moves from 120 to 420 seconds | Behavior |
+| Network policies | Inbound rules admit traffic between RPI services, Redis and RabbitMQ, which v7.8 blocked. Outbound policies still cover only Smart Activation | Behavior |
+| Twilio Messaging | The schema installer runs when the service starts, not as a separate Job. The rollout preview Service is `rpi-twiliomessaging-preview` | Behavior |
+| Callback API | Readiness, liveness and startup probes, on by default (`callbackapi.enableProbes`) | Behavior |
+| Rebrandly with `sdk` | When `secretsManagement.provider` is `sdk`, Rebrandly reads `Rebrandly--ApiKey` from the vault | Behavior |
+| Ingress controller | Chart-managed ingress-nginx moves from v1.14.3 to v1.15.1. ingress-nginx is retired upstream. To use another controller, see [Ingress](ingress.md) | Chart update |
+| RPI sign-in with Keycloak | For `OpenIdProviders.name: keycloak` (your own Keycloak, not Smart Activation's), `authorizationHost` no longer includes `/realms/<realm>`. The realm moves to the new `OpenIdProviders.realm`, the configured `audience` is used, and user lookup needs `userLookup: true`. See [Chart Updates](#chart-updates) | Chart update |
+| RPI MCP server | `redpointAI.mcp.enabled` deploys `rpi-mcpserver`, which lets AI clients use RPI as the signed-in user | New |
+| LuxSci | `luxsci.enabled` deploys `rpi-luxsci`, which sends RPI email through LuxSci and reports delivery and engagement | New |
+| Runtime tracing | `observability.telemetry.enabled` sends traces to an OpenTelemetry collector you run. If you don't run one, leave it off | New |
+| Smart Activation cache image | `cdp-cache` has its own image override instead of sharing `rpi-redis` | New |
+| Smart Activation | `integrationapi.enableOAuth` and `oauthClientId` sign in with an OAuth client. `initservice.sso_enabled` turns single sign-on on or off (default on) | New |
+| Mail | `SMTPSettings.SMTP_TimeoutSeconds` (100), `SMTP_SendRetryWindowSeconds` (30), `SMTP_NotificationRetentionDays` (1) | New, RPI defaults |
+| Realtime API decision history | `realtimeapi.DecisionHistoryProfileRecordLimit` (200) and `DecisionHistoryDaysInProfile` (365) | New, RPI defaults |
+| MCP client sign-in | `interactionapi.mcpAuthorization.resources` and `redirectUris` for MCP clients that use RPI Authentication | New |
+| Google Ads | `executionservice.plugins.googleAds.enabled` saves Customer Match files to the file output directory | New |
+| Optional secrets | `secretsManagement.clusterEncryptionKey` and `rpiWebApiClientSecret` read `RPI_Cluster_Encryption_Key` and `RPI_WebApi_Client_Secret` | New |
+| RPI outbound network policies | `networkPolicy.restrictRpiEgress: true` applies the outbound policies to every RPI service, including the plugins and the RPI MCP server, as well as Smart Activation. `networkPolicy.additionalEgressPorts` adds outbound ports | New |
+| Settings RPI does not read | The chart no longer sends New Relic logging, the Realtime API's `RealtimeAPIKey`, the Callback API's queue `AllowedHosts`, the Deployment API's operational database `DatabaseSchema` or the Node Manager's `DisableHttpRedirect`. RPI 7.9 reads none of them. See Removed Settings | Behavior |
 
-</details>
+Cosmetic only: the chart version is 7.9.0, and the Helm Assistant guide is now [helm-mcp.md](helm-mcp.md).
 
-<details>
-<summary><strong style="font-size:1.25em;">New Chart Features</strong></summary>
+### Breaking Changes
 
-### Google Cloud SQL (PostgreSQL) with IAM authentication
-
-RPI can connect to a Google Cloud SQL for PostgreSQL instance using passwordless IAM authentication through the Cloud SQL Auth Proxy, which runs as a sidecar. With `autoIamAuthn` enabled, pods connect over loopback using the IAM database user and no stored password. The proxy requires `cloudIdentity.enabled: true` (it authenticates with the pod's Google identity); the secret provider is independent, so `kubernetes`, `csi`, or `sdk` may all be used.
-
-```yaml
-databases:
-  operational:
-    provider: postgresql
-    databaseSchema: dbo
-    cloudSqlProxy:
-      enabled: true
-      connectionName: my-project:us-central1:my-instance
-      autoIamAuthn: true
-      privateIp: true
-```
-
-See [Google Cloud SQL (IAM)](google-cloud-sql-iam.md) for the full setup, including the required Workload Identity binding.
-
-### BigQuery data warehouse with keyless Workload Identity
-
-The chart renders an ODBC DSN ConfigMap for the Simba BigQuery driver when `databases.datawarehouse.bigquery.enabled` is true, with one DSN per connection. Each connection chooses how it authenticates:
-
-| `credentialsType` | Authentication |
-|:---|:---|
-| `serviceAccount` | Service account key file (`serviceAccountEmail` plus a mounted key) |
-| `workloadIdentity` | Keyless, via the pod's GCP Workload Identity (Application Default Credentials). No key file is mounted. |
-
-For `serviceAccount` connections, `configMapName` names the Kubernetes ConfigMap and `keyName` its data key. BigQuery credentials are managed independently of the platform Google credential (`cloudIdentity.google`); a connection and the platform may reference the same ConfigMap or different ones.
-
-```yaml
-databases:
-  datawarehouse:
-    bigquery:
-      enabled: true
-      connections:
-        - name: gbq-tenant1
-          projectId: my-google-project
-          credentialsType: workloadIdentity
-          OAuthMechanism: 3
-```
-
-### Realtime API: expanded configuration
-
-Expanded configuration support for geolocation, identity resolution, visitor and profile processing, logging, integrations, and operational settings, including geolocation and IP-lookup, identity and profile-merge controls, RedPoint ML scoring, file output, and SMTP.
-
-```yaml
-realtimeapi:
-  geolocation:
-    enabled: true
-    provider: Azure
-    weatherUnits: imperial
-  RedPointMLServiceAddress: "https://<your-ml-service>"   # address of the RedPoint ML scoring service
-  RedPointMLClientID: "<client-id>"                        # client identifier for the ML service
-```
-
-### Interaction API: expanded configuration
-
-Expanded configuration support for authentication/security, logging, integrations, and operational settings, including password policies, account lockout, token lifetimes, logging providers, Azure services, and client service credentials.
-
-```yaml
-interactionapi:
-  passwordPolicy:
-    requiredLength: 12
-    requireDigit: true
-    requireUppercase: true
-    requireLowercase: true
-    requireNonAlphanumeric: true
-```
-
-### Queue Reader: expanded configuration
-
-Expanded configuration support for logging, integrations, distributed processing, and operational settings, including logging providers (New Relic, Loggly), NLP, SMTP, file output, operational database retry, and the chart managed internal cache and queue for distributed processing.
-
-```yaml
-queuereader:
-  # Operational database retry
-  operationalDatabase:
-    maxRetryCount: 12
-    maxRetryDelay: "00:01:00"
-  # Distributed processing: deploys the chart-managed Redis and RabbitMQ
-  realtimeConfiguration:
-    isDistributed: true
-```
-
-### Per-tenant Realtime API address override
-
-The cluster wide Realtime API address can be overridden per client (tenant). Each entry pairs a client GUID with the Realtime API base address for that client; the override is consumed by the Interaction API and Execution Service. Requires `realtimeapi.multitenant: true`.
-
-```yaml
-realtimeapi:
-  multitenant: true
-  clientAddressOverrides:
-    - clientId: <client-guid>
-      address: https://realtimeapi-tenant1.example.com
-```
-
-### LuxSci send throughput controls
-
-Two independent concurrency caps for large LuxSci sends on the Execution Service: a per-account API rate guard and the per-activity send parallelism.
-
-```yaml
-executionservice:
-  jobExecution:
-    luxSci:
-      maxConcurrentApiRequestsPerAccount: 5   # per-account LuxSci API rate guard
-      maxDegreeOfParallelism: 10              # concurrent sends within an activity
-```
-
-### RPI NLP trace logging
-
-RPI NLP now supports verbose request/response trace logging for diagnostics on the services that use the NLP integration (Interaction API, Execution Service, Node Manager, Queue Reader, Integration API). It is off by default; enable it with `redpointAI.logging.enableTrace`.
-
-```yaml
-redpointAI:
-  logging:
-    enableTrace: true   # verbose NLP request/response tracing (default false); requires redpointAI.enabled: true
-```
-
-### Twilio Messaging
-
-A new opt-in SMS service, off by default. Enable it and choose the message transport for your platform: Azure Event Hubs, AWS SQS and SNS, or Google Pub/Sub. It needs a PostgreSQL database, either on the operational database server when that is PostgreSQL, or on a separate server from the one hosting the operational databases.
-
-```yaml
-twiliomessaging:
-  enabled: true
-  accountSid: <twilio-account-sid>
-  messaging:
-    provider: azureeventhubs      # or amazonsqs, or googlepubsub
-  postgres:
-    reuseOperational: true
-  eventHubs:
-    fullyQualifiedNamespace: <namespace>.servicebus.windows.net
-    checkpointing:
-      blobServiceUri: https://<storage-account>.blob.core.windows.net
-```
-
-`postgres.reuseOperational: true` puts the store on the operational database server and reuses its credentials, which requires `databases.operational.provider: postgresql`. The chart says so at render if it does not hold. With a separate server from the one hosting the operational databases, set `postgres.reuseOperational: false`, `postgres.host` and `postgres.username`. With the `sdk` secrets provider, the database must be on a separate server.
-
-With the `kubernetes` or `csi` secrets provider, populate `TwilioMessaging_AuthToken` in the shared Secret, plus `TwilioMessaging_Postgres_Password` when the database is on a separate server from the one hosting the operational databases. With `sdk`, the auth token is read from the deployment's vault as `Twilio--Client--AuthToken` (Azure and Google) or `Twilio__Client__AuthToken` (AWS), and PostgreSQL signs in with the pods' managed identity: set `postgres.username` to that identity's PostgreSQL role, which must own the Twilio database. The internal Redis password is generated by the chart.
-
-The transport objects are not created for you. Hubs, queues, topics, subscriptions, and consumer groups must exist before the service starts, and the database schema is applied by a Job that runs alongside the release. Only the Twilio webhook paths are published. Send and status routes stay in namespace. See [Twilio Messaging](twilio-messaging.md) for the prerequisites.
-
-### Common environment variables
-
-`commonEnvVars` provides a centralized way to set custom environment variables on every RPI application container. It is disabled by default and follows the same pattern as `commonAnnotations`.
-
-```yaml
-commonEnvVars:
-  - name: DT_TAGS
-    value: "environment=production"
-```
-
-Each entry supports standard Kubernetes environment variable fields, including name and value. This setting is general-purpose and can be used for observability, internal tooling, or other customer-specific integrations.
-
-</details>
-
-<details>
-<summary><strong style="font-size:1.25em;">Upgrade Checklist</strong></summary>
-
-If your `overrides.yaml` sets any of the following, here is what changed and what to do. Each row lists whether leaving the old setting in place blocks the upgrade.
+Fix every row that applies to you before upgrading.
 
 <table style="width:100%;border-collapse:collapse;table-layout:fixed;line-height:1.4">
 <colgroup><col style="width:31%"><col style="width:37%"><col style="width:20%"><col style="width:12%"></colgroup>
 <thead>
 <tr>
 <th align="left">Setting</th>
-<th align="left">7.8 change</th>
+<th align="left">Change</th>
 <th align="left">Action</th>
-<th align="left">Breaking</th>
+<th align="left">If not done</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere"><code>redpointAI:</code><br><code>&nbsp;&nbsp;VectorSearchProfile</code><br><code>&nbsp;&nbsp;VectorSearchConfig</code></td>
-<td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere">Removed; RPI builds the search index at runtime</td>
-<td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere">Remove them</td>
-<td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere"><strong>Yes</strong> - the chart rejects them and the upgrade will not render</td>
-</tr>
-<tr>
-<td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere"><code>executionservice:</code><br><code>&nbsp;&nbsp;jobExecution:</code><br><code>&nbsp;&nbsp;&nbsp;&nbsp;luxScisendRequestCount</code></td>
-<td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere">Renamed to<br><code>executionservice:</code><br><code>&nbsp;&nbsp;jobExecution:</code><br><code>&nbsp;&nbsp;&nbsp;&nbsp;luxSci:</code><br><code>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;maxConcurrentApiRequestsPerAccount</code></td>
-<td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere">Move your value to the new setting and remove the old one</td>
-<td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere">No - the old setting is ignored</td>
+<td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere"><code>redpointAI:</code><br><code>&nbsp;&nbsp;enabled</code><br><code>&nbsp;&nbsp;naturalLanguage</code><br><code>&nbsp;&nbsp;cognitiveSearch</code><br><code>&nbsp;&nbsp;modelStorage</code><br><code>&nbsp;&nbsp;logging</code></td>
+<td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere">Moved to <code>redpointAI.model</code> and <code>redpointAI.nlp</code></td>
+<td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere">Rewrite the block using the mapping below</td>
+<td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere">The upgrade fails</td>
 </tr>
 <tr style="background:#fafbfc">
-<td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere"><code>executionservice:</code><br><code>&nbsp;&nbsp;internalCache:</code><br><code>&nbsp;&nbsp;&nbsp;&nbsp;backupToOpsDBInterval</code><br><code>&nbsp;&nbsp;&nbsp;&nbsp;failOnPrimaryDataLoss</code></td>
-<td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere">Removed; OpsDB cache failover removed</td>
-<td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere">Remove them</td>
-<td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere">No - ignored if left</td>
+<td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere"><code>executionservice:</code><br><code>&nbsp;&nbsp;resources:</code><br><code>&nbsp;&nbsp;&nbsp;&nbsp;limits:</code><br><code>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;memory</code></td>
+<td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere">Below 3Gi, the Execution Service accepts no work and raises an alert</td>
+<td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere">Set 3Gi or more. 3Gi is the default and the minimum for production</td>
+<td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere">No workflow runs</td>
 </tr>
-<tr>
-<td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere"><code>interactionapi:</code><br><code>&nbsp;&nbsp;enableSwagger</code></td>
-<td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere">The Interaction API no longer exposes Swagger (<code>integrationapi.enableSwagger</code> unchanged)</td>
-<td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere">Remove it</td>
-<td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere">No - ignored if left</td>
-</tr>
-<tr style="background:#fafbfc">
-<td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere"><code>databases:</code><br><code>&nbsp;&nbsp;datawarehouse:</code><br><code>&nbsp;&nbsp;&nbsp;&nbsp;bigquery:</code><br><code>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;connections:</code><br><code>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;- ConfigMapFilePath</code></td>
-<td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere">No longer applies; the chart manages the credential file location</td>
-<td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere">Remove it</td>
-<td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere">No - ignored if left</td>
-</tr>
-<tr>
-<td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere"><code>reportingservice:</code><br><code>&nbsp;&nbsp;sigma</code></td>
-<td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere">Removed. Sigma reporting for Smart Activation is deprecated, so the chart no longer configures it, and the <code>CDP_SIGMA_Client_Secret</code> key is no longer read</td>
-<td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere">Remove the block, and remove <code>CDP_SIGMA_Client_Secret</code> from the shared Secret or vault</td>
-<td style="padding:8px 12px;vertical-align:top;border-bottom:1px solid #eaecef;overflow-wrap:anywhere"><strong>Yes</strong>. The chart rejects the setting and the upgrade does not render</td>
-</tr>
-</tbody>
 </table>
 
-BigQuery `serviceAccount` connections keep working with no credential change: your `configMapName` and `keyName` still point at the same ConfigMap and data key, and `cloudIdentity.google` is unchanged. The chart now manages where the credential file is placed, which matters only if a process outside the chart reads that file directly (see step 2).
+#### Redpoint AI mapping
 
-1. Resolve any breaking rows from the table above that appear in your `overrides.yaml` (the RedpointAI vector search values and `reportingservice`).
-2. If a process outside the chart reads the BigQuery credential file directly, update its path to `/app/google-creds/bigquery/<connection name>.json` (v7.7 used `/app/google-creds/<keyName>`). The chart already uses the new path.
-3. Apply the upgrade with your existing `helm upgrade` command and overrides file.
-4. Optionally, complete the non-breaking cleanup from the table above. This can be done before or after the upgrade.
+| 7.8 | 7.9 |
+|:---|:---|
+| `redpointAI.enabled` | `redpointAI.nlp.enabled` |
+| `redpointAI.naturalLanguage.ApiBase` | `redpointAI.model.ApiBase` |
+| `redpointAI.naturalLanguage.ApiVersion` | `redpointAI.model.ApiVersion` |
+| `redpointAI.naturalLanguage.ChatGptEngine` | `redpointAI.model.ChatGptEngine` |
+| `redpointAI.naturalLanguage.ChatGptTemp` | `redpointAI.nlp.ChatGptTemp` |
+| `redpointAI.cognitiveSearch.SearchEndpoint` | `redpointAI.nlp.cognitiveSearch.SearchEndpoint` |
+| `redpointAI.modelStorage.*` | `redpointAI.nlp.modelStorage.*` |
+| `redpointAI.logging.enableTrace` | `redpointAI.nlp.logging.enableTrace` |
 
-New v7.8 features (Cloud SQL IAM, BigQuery Workload Identity, Realtime geolocation, Interaction API password policy, per-tenant Realtime API address, LuxSci throughput controls) are opt-in and default off.
+Secret keys don't change.
+
+### Behavior Changes
+
+No edit needed. Check the ones that affect you.
+
+| Area | What changes | What you can do |
+|:---|:---|:---|
+| Execution Service concurrency | Each replica runs the smaller of `maxThreadsPerExecutionService` and its memory limit divided by 256Mi, so the default 3Gi runs 12 | For more at once, add replicas, or raise `executionservice.jobExecution.maxThreadsPerExecutionService` and the memory limit together (256Mi per execution) |
+| Execution Service shutdown | A stopping pod hands its running tasks to another replica instead of waiting for them. The grace period default moves from 120 to 420 seconds | Set `executionservice.shutdown.drainSeconds` to let tasks finish first. If you set your own grace period, keep it at least `drainSeconds` + `stopTimeoutSeconds` + 20, or lower `stopTimeoutSeconds` to fit. Otherwise Kubernetes stops the pod before the tasks are handed back, and the Node Manager reclaims them after about 10 minutes |
+| Network policies | Inbound rules admit traffic between RPI services, Redis and RabbitMQ, which v7.8 blocked. Outbound policies still cover only Smart Activation | Nothing. To restrict RPI outbound traffic too, see [Restricting RPI outbound traffic](#restricting-rpi-outbound-traffic) |
+| Twilio Messaging | The schema installer runs when the service starts. With `type: rollout`, the preview Service is `rpi-twiliomessaging-preview` | Nothing |
+| Callback API | Readiness, liveness and startup probes | Set `callbackapi.enableProbes: false` to turn them off |
+| Rebrandly with `sdk` | Reads `Rebrandly--ApiKey` from the vault (`Rebrandly__ApiKey` on AWS) | Add the key and give Rebrandly read access. Rebrandly isn't ready without it |
+
+#### Restricting RPI outbound traffic
+
+By default the outbound policies cover only Smart Activation, as in v7.8. To apply them to every RPI service too, including Rebrandly, Twilio Messaging, LuxSci and the RPI MCP server, set `restrictRpiEgress: true` and list every other port your services connect to outside the cluster:
+
+```yaml
+networkPolicy:
+  enabled: true
+  restrictRpiEgress: true
+  additionalEgressPorts:
+    - 5671    # Azure Service Bus or Event Hubs
+    - 6380    # Azure Cache for Redis
+    - 22      # SFTP
+```
+
+The ports are TCP, open to any address, and apply to every RPI and Smart Activation service.
+
+### Chart Updates
+
+Check the rows for the components you use.
+
+| Area | What changes | What you do |
+|:---|:---|:---|
+| Ingress controller | Chart-managed ingress-nginx moves from v1.14.3 to v1.15.1 | Nothing. ingress-nginx is retired upstream. To use another controller, see [Ingress](ingress.md) |
+| RPI sign-in with Keycloak | Applies to `OpenIdProviders.name: keycloak`, your own Keycloak for RPI sign-in, not the Keycloak Smart Activation deploys. `authorizationHost` is the Keycloak address without `/realms/<realm>`, and the realm goes in the new `OpenIdProviders.realm` (default `redpoint-mercury`). The chart sends your `audience` instead of `redpoint_dcc_internal`. User lookup in Keycloak is off unless `userLookup: true` | Move the realm from `authorizationHost` to `realm`, check `clientID` and `audience`, and set `userLookup: true` with `userLookupClientID` if you use lookup. See [Single Sign-On](single-sign-on.md) |
+
+### Removed Settings
+
+| Setting | If still in your overrides |
+|:---|:---|
+| `redpointAI.enabled`, `naturalLanguage`, `cognitiveSearch`, `modelStorage`, `logging` | Upgrade fails. See the Redpoint AI mapping |
+| `keycloak.hostname`, `keycloak.realm_name` | Ignored |
+| `interactionapi.productUpdateFeed` | Ignored |
+| `executionservice.enableRPIAuthentication`, `nodemanager.enableRPIAuthentication` | Ignored |
+| `executionservice.jobExecution.overrideCustomSQLReservedWords` | Ignored |
+| `twiliomessaging.installer.backoffLimit`, `activeDeadlineSeconds` | Ignored |
+| `realtimeapi.queueProvider.queueNames.recommendationsQueuePath` | Ignored |
+| `logging.newRelic` under `executionservice`, `interactionapi`, `nodemanager` and `queuereader` | Ignored. RPI has no New Relic logger. The `NewRelic_ApiKey` Secret key is no longer read |
+| Vault entry `RealtimeAPIConfiguration--AppSettings--RealtimeAPIKey` (`__` on AWS) | Ignored. RPI does not read it |
+| `databases.operational.databaseSchema` | Ignored. RPI does not read it |
+
+Remove ignored settings whenever convenient.
 
 </details>
 
 <details>
-<summary><strong style="font-size:1.25em;">Upgrading to a v7.8 Patch Release</strong></summary>
+<summary><strong style="font-size:1.25em;">New Helm Chart Features</strong></summary>
 
-If you already run v7.8, apply a patch release with your existing `helm upgrade` command and overrides file. One patch change needs an overrides edit first:
+All off by default.
 
-| Setting | Change | Action | Breaking |
-|:---|:---|:---|:---|
-| `reportingservice` | Removed. Sigma reporting for Smart Activation is deprecated, so the chart no longer configures it, and `CDP_SIGMA_Client_Secret` is no longer read | Remove the block from your overrides, and remove `CDP_SIGMA_Client_Secret` from the shared Secret or vault | **Yes**. The chart rejects the setting and the upgrade does not render |
+### Redpoint AI
+
+`redpointAI.model` holds the Azure OpenAI endpoint shared by the AI features. Natural language rule building moves to `redpointAI.nlp` and works as before. The MCP tool server is new: it lets AI clients such as Claude or VS Code use RPI, signed in as the user. It doesn't need `redpointAI.model`.
+
+```yaml
+redpointAI:
+  model:
+    ApiBase: https://<your-openai-name>.openai.azure.com/
+    ApiVersion: <azure-openai-api-version>
+    ChatGptEngine: <chat-model-deployment-name>
+  nlp:
+    enabled: true
+  mcp:
+    enabled: true
+    defaultClientId: <your-rpi-tenant-guid>
+```
+
+Natural language rule building still needs the Secret key `RPI_NLP_API_KEY`. To set up the MCP tool server, see [RPI MCP Server](rpi-mcp-server.md).
+
+### LuxSci
+
+Sends RPI email through LuxSci and reports delivery and engagement. It needs PostgreSQL, an SFTP host and a message transport.
+
+```yaml
+luxsci:
+  enabled: true
+  messaging:
+    provider: azureeventhubs      # or amazonsqs, or googlepubsub
+  integration:
+    host: <luxsci-api-host>
+  users:
+    - username: <luxsci-login>
+      uid: "<luxsci-uid>"
+  sftp:
+    host: <sftp-host>
+    uploadUsername: <upload-user>
+    accessUsername: <access-user>
+  postgres:
+    reuseOperational: false
+    host: <postgres-host>
+    username: <postgres-user>
+```
+
+See [LuxSci](luxsci.md).
+
+### Runtime tracing
+
+Sends traces and request metrics from the RPI services to an OpenTelemetry collector. It's for teams that already run a collector. RPI doesn't need it.
+
+```yaml
+observability:
+  telemetry:
+    enabled: true
+    endpoint: http://<collector-host>:4318
+```
+
+10% of traces are kept by default (`samplingRatio`). Logs are sent only for the services in `logs.services`. Changing these settings restarts the services.
+
+### Smart Activation cache image
+
+The Smart Activation cache has its own image override, `cdp-cache`. In v7.8 it shared the `rpi-redis` override.
+
+```yaml
+global:
+  deployment:
+    images:
+      overrides:
+        cdp-cache: myregistry.example.com/cdp/cache:1.2.3
+```
+
+### Other new settings
+
+| Setting | Purpose |
+|:---|:---|
+| `SMTPSettings.SMTP_TimeoutSeconds`, `SMTP_SendRetryWindowSeconds`, `SMTP_NotificationRetentionDays` | Mail timeout, retry window and notification retention |
+| `realtimeapi.DecisionHistoryProfileRecordLimit`, `DecisionHistoryDaysInProfile` | Decision history kept per visitor profile |
+| `interactionapi.mcpAuthorization.resources`, `redirectUris` | MCP clients that sign in with RPI Authentication |
+| `executionservice.plugins.googleAds.enabled` | Saves Google Ads Customer Match files to the file output directory |
+| `secretsManagement.clusterEncryptionKey` | Cluster encryption key, from `RPI_Cluster_Encryption_Key` |
+| `secretsManagement.rpiWebApiClientSecret` | `rpiwebapi` client secret, from `RPI_WebApi_Client_Secret` |
+| `networkPolicy.additionalEgressPorts` | Extra outbound ports |
+| `integrationapi.enableOAuth`, `oauthClientId` | Smart Activation signs in to the Integration API with an OAuth client |
+| `initservice.sso_enabled` | Smart Activation single sign-on (default `true`) |
+
+See [Secrets Management](secrets-management.md) for the Secret keys.
+
+</details>
+
+<details>
+<summary><strong style="font-size:1.25em;">Upgrade Checklist</strong></summary>
+
+1. Fix the Breaking Changes that apply to you.
+2. Review the Behavior Changes, especially Execution Service concurrency.
+3. If your overrides set `global.deployment.images.tag`, change it to the 7.9 build.
+4. Run your usual `helm upgrade` with your overrides file.
+5. Remove any ignored settings.
 
 </details>
 
@@ -269,4 +253,4 @@ If you already run v7.8, apply a patch release with your existing `helm upgrade`
 Use the [Helm Assistant Web UI](https://rpi-helm-assistant.redpointcdp.com) **Reference** and **Chat** tabs to browse configuration and ask questions.
 
 ---
-<sub>Redpoint Interaction v7.8 | [Helm Assistant](https://rpi-helm-assistant.redpointcdp.com) | [Support](mailto:support@redpointglobal.com) | [redpointglobal.com](https://www.redpointglobal.com)</sub>
+<sub>Redpoint Interaction v7.9 | [Helm Assistant](https://rpi-helm-assistant.redpointcdp.com) | [Support](mailto:support@redpointglobal.com) | [redpointglobal.com](https://www.redpointglobal.com)</sub>

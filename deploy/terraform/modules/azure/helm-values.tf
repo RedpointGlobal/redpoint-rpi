@@ -9,17 +9,27 @@ locals {
   secrets_provider = var.enable_keyvault ? "sdk" : "kubernetes"
 
   helm_values_content = templatefile("${path.module}/helm-values.tftpl", {
-    rpi_image_tag              = var.rpi_image_tag
-    sql_server_fqdn            = azurerm_mssql_server.rpi.fully_qualified_domain_name
-    sql_admin_username         = var.sql_admin_username
-    sql_admin_password         = var.sql_admin_password
-    pulse_database_name        = azurerm_mssql_database.pulse.name
-    pulse_logging_database_name = azurerm_mssql_database.pulse_logging.name
-    managed_identity_client_id = azurerm_user_assigned_identity.rpi.client_id
-    tenant_id                  = azurerm_user_assigned_identity.rpi.tenant_id
-    secrets_provider           = local.secrets_provider
-    keyvault_uri               = var.enable_keyvault ? azurerm_key_vault.rpi[0].vault_uri : ""
-    ingress_domain             = var.ingress_domain
+    rpi_image_tag                      = var.rpi_image_tag
+    sql_server_fqdn                    = azurerm_mssql_server.rpi.fully_qualified_domain_name
+    sql_admin_username                 = var.sql_admin_username
+    sql_admin_password                 = var.sql_admin_password
+    pulse_database_name                = azurerm_mssql_database.pulse.name
+    pulse_logging_database_name        = azurerm_mssql_database.pulse_logging.name
+    managed_identity_client_id         = azurerm_user_assigned_identity.rpi.client_id
+    tenant_id                          = azurerm_user_assigned_identity.rpi.tenant_id
+    secrets_provider                   = local.secrets_provider
+    keyvault_uri                       = var.enable_keyvault ? azurerm_key_vault.rpi[0].vault_uri : ""
+    ingress_domain                     = var.ingress_domain
+    enable_luxsci                      = var.enable_luxsci
+    luxsci_integration_host            = var.luxsci_integration_host
+    luxsci_users                       = var.luxsci_users
+    luxsci_postgres_host               = var.luxsci_postgres_host
+    luxsci_postgres_username           = var.luxsci_postgres_username
+    luxsci_sftp_host                   = var.luxsci_sftp_host
+    luxsci_sftp_upload_username        = var.luxsci_sftp_upload_username
+    luxsci_sftp_access_username        = var.luxsci_sftp_access_username
+    luxsci_eventhubs_namespace         = var.luxsci_eventhubs_namespace
+    luxsci_checkpoint_blob_service_uri = var.luxsci_checkpoint_blob_service_uri
   })
 }
 

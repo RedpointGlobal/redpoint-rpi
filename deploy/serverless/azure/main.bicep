@@ -1,5 +1,5 @@
 // ============================================================
-// RPI v7.7 - Azure Container Apps (Serverless Deployment)
+// RPI v7 - Azure Container Apps (Serverless Deployment)
 // ============================================================
 // Deploys the full RPI stack on Azure Container Apps with
 // managed services for database, cache, queues, and secrets.
@@ -24,7 +24,7 @@ param location string = deployment().location
 param environmentName string
 
 @description('RPI container image tag')
-param imageTag string = '7.8.20261215.1238'
+param imageTag string = '7.9.20261211.858'
 
 @description('Container registry (full path without image name)')
 param imageRegistry string = 'rg1acrpub.azurecr.io/docker/redpointglobal/releases'

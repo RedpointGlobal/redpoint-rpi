@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "title": "Redpoint RPI Helm Chart Values",
-  "description": "Configuration values for the Redpoint Interaction (RPI) Helm chart v7.7",
+  "description": "Configuration values for the Redpoint Interaction (RPI) Helm chart v7",
   "type": "object",
   "required": [
     "global",
@@ -27,7 +27,6 @@
       "properties": {
         "deployment": {
           "type": "object",
-          "description": "Core deployment configuration",
           "required": [
             "platform"
           ],
@@ -67,7 +66,6 @@
                 },
                 "imagePullPolicy": {
                   "type": "string",
-                  "description": "Kubernetes image pull policy",
                   "enum": [
                     "Always",
                     "IfNotPresent",
@@ -130,17 +128,12 @@
               "type": "boolean",
               "description": "Authenticate to Cloud SQL for PostgreSQL via GKE Workload Identity (Application Default Credentials). Requires provider=postgresql, global.deployment.platform=google, and cloudIdentity.enabled=true; cannot be combined with cloudSqlProxy.enabled."
             },
-            "databaseSchema": {
-              "type": "string",
-              "description": "Schema the Deployment API uses within the operational database"
-            },
             "server_host": {
               "type": "string",
               "description": "Database server hostname or IP address"
             },
             "server_username": {
-              "type": "string",
-              "description": "Database server username"
+              "type": "string"
             },
             "pulse_database_name": {
               "type": "string",
@@ -156,12 +149,12 @@
             },
             "cloudSqlProxy": {
               "type": "object",
-              "description": "Google Cloud SQL Auth Proxy sidecar (GKE only; activates when platform=google, provider=postgresql, and enabled=true)",
+              "description": "Google Cloud SQL Auth Proxy (GKE only; requires platform=google and provider=postgresql)",
               "additionalProperties": true,
               "properties": {
                 "enabled": {
                   "type": "boolean",
-                  "description": "Enable the Cloud SQL Auth Proxy sidecar"
+                  "description": "Enable the Cloud SQL Auth Proxy"
                 },
                 "connectionName": {
                   "type": "string",
@@ -189,7 +182,7 @@
                 },
                 "resources": {
                   "$ref": "#/definitions/resources",
-                  "description": "Resource requests and limits for the Cloud SQL Auth Proxy sidecar."
+                  "description": "Resource requests and limits for the Cloud SQL Auth Proxy."
                 },
                 "additionalArgs": {
                   "type": "array",
@@ -208,7 +201,7 @@
           "properties": {
             "bigquery": {
               "type": "object",
-              "description": "BigQuery data-warehouse configuration independent of the RPI hosting platform (supported on Azure, AWS, and Google). Each connection defines its own authentication configuration, including a service-account key via its own KeyFilePath or the configured workload-identity/ADC mode. BigQuery credentials are configured independently from cloudIdentity.google.",
+              "description": "BigQuery data warehouse, on any platform. Each connection defines its own authentication.",
               "additionalProperties": true,
               "properties": {
                 "enabled": {
@@ -291,7 +284,7 @@
                       },
                       "keyName": {
                         "type": "string",
-                        "description": "Data key within the ConfigMap. Used only with credentialsType=serviceAccount. The credential mounts at /app/google-creds/bigquery/<connection name>.json regardless of the key name."
+                        "description": "Data key within the ConfigMap. Used only with credentialsType=serviceAccount."
                       },
                       "allowLargeResults": {
                         "type": [
@@ -377,8 +370,7 @@
               "description": "shared: one SA for all pods. per-service: each service gets its own SA."
             },
             "name": {
-              "type": "string",
-              "description": "Name of the ServiceAccount"
+              "type": "string"
             }
           }
         },
@@ -399,7 +391,7 @@
         },
         "google": {
           "type": "object",
-          "description": "Platform-level Google Cloud identity for the RPI platform. Rendered only when global.deployment.platform is google and used by Google platform services such as Cloud Storage, Secret Manager, Pub/Sub, and Cloud SQL proxy. BigQuery authentication is configured independently under databases.datawarehouse.bigquery.",
+          "description": "Google Cloud identity, used when global.deployment.platform is google.",
           "additionalProperties": true,
           "properties": {
             "serviceAccountEmail": {
@@ -459,6 +451,14 @@
             "csi"
           ]
         },
+        "clusterEncryptionKey": {
+          "type": "boolean",
+          "description": "Read the cluster key for stored secrets on every RPI service from Secret key RPI_Cluster_Encryption_Key (kubernetes, csi). With sdk, add the vault entry Security--ClusterEncryptionKey"
+        },
+        "rpiWebApiClientSecret": {
+          "type": "boolean",
+          "description": "Read the rpiwebapi OAuth client secret on the Interaction API and Integration API from Secret key RPI_WebApi_Client_Secret (kubernetes, csi). With sdk, add the vault entry Authentication--RPIAuthentication--RpiWebApiClientSecret"
+        },
         "kubernetes": {
           "type": "object",
           "description": "Kubernetes secrets settings (provider: kubernetes)",
@@ -481,7 +481,7 @@
             },
             "useForConfigPasswords": {
               "type": "boolean",
-              "description": "Store RPI config passwords in the cloud vault. Set false to keep them in the operational database instead (some vaults reject empty secret values)."
+              "description": "Store RPI config passwords in the cloud vault. false keeps them in the operational database."
             },
             "azure": {
               "type": "object",
@@ -573,8 +573,7 @@
                     }
                   },
                   "name": {
-                    "type": "string",
-                    "description": "SecretProviderClass name."
+                    "type": "string"
                   },
                   "objects": {
                     "type": "array",
@@ -603,7 +602,7 @@
             },
             "syncService": {
               "type": "string",
-              "description": "Which service's pod mounts the SecretProviderClass to trigger the CSI sync into the Kubernetes Secret (none disables the sync pod)."
+              "description": "Pod that mounts the SecretProviderClass: none (validation pods) or deploymentapi."
             }
           }
         }
@@ -625,8 +624,7 @@
               "default": false
             },
             "name": {
-              "type": "string",
-              "description": "Name of the StorageClass"
+              "type": "string"
             },
             "provisioner": {
               "type": "string",
@@ -634,7 +632,6 @@
             },
             "reclaimPolicy": {
               "type": "string",
-              "description": "Reclaim policy",
               "enum": [
                 "Delete",
                 "Retain"
@@ -673,12 +670,10 @@
                   "description": "Enable this PVC"
                 },
                 "claimName": {
-                  "type": "string",
-                  "description": "PVC claim name"
+                  "type": "string"
                 },
                 "mountPath": {
-                  "type": "string",
-                  "description": "Mount path in the container"
+                  "type": "string"
                 }
               }
             },
@@ -692,12 +687,10 @@
                   "description": "Enable this PVC"
                 },
                 "claimName": {
-                  "type": "string",
-                  "description": "PVC claim name"
+                  "type": "string"
                 },
                 "mountPath": {
-                  "type": "string",
-                  "description": "Mount path in the container"
+                  "type": "string"
                 }
               }
             },
@@ -711,12 +704,10 @@
                   "description": "Enable this PVC"
                 },
                 "claimName": {
-                  "type": "string",
-                  "description": "PVC claim name"
+                  "type": "string"
                 },
                 "mountPath": {
-                  "type": "string",
-                  "description": "Mount path in the container"
+                  "type": "string"
                 }
               }
             }
@@ -756,7 +747,7 @@
         },
         "clientAddressOverrides": {
           "type": "array",
-          "description": "Per-client Realtime API address overrides. Requires realtimeapi.multitenant=true (only meaningful with multiple Realtime API instances); render fails if set on a single-tenant deployment. Clients not listed use the cluster-wide address.",
+          "description": "Per-client Realtime API address overrides. Requires realtimeapi.multitenant=true. Clients not listed use the cluster-wide address.",
           "items": {
             "type": "object",
             "additionalProperties": false,
@@ -783,7 +774,7 @@
           "properties": {
             "enabled": {
               "type": "boolean",
-              "description": "Enable geolocation config injection. When false (default) no geolocation env vars are emitted and no APIKey secret is referenced. When true, the settings below apply and RealtimeAPI_Geolocation_APIKey becomes a required secret key (kubernetes/csi)."
+              "description": "Enable geolocation. When true the settings below apply and RealtimeAPI_Geolocation_APIKey becomes a required secret key (kubernetes/csi)."
             },
             "provider": {
               "type": "string",
@@ -940,7 +931,6 @@
             },
             "basic": {
               "type": "object",
-              "description": "Basic authentication settings",
               "additionalProperties": true,
               "properties": {
                 "standard": {
@@ -963,7 +953,6 @@
             },
             "oauth": {
               "type": "object",
-              "description": "OAuth authentication settings",
               "additionalProperties": true,
               "properties": {
                 "accessTokenLifetimeSeconds": {
@@ -1056,7 +1045,7 @@
         },
         "RealtimeServerCookieDomain": {
           "type": "string",
-          "description": "Optional Domain attribute for the Realtime server visitor cookie. Unset leaves the cookie host-only (the variable is not emitted)."
+          "description": "Optional Domain attribute for the Realtime server visitor cookie. Unset leaves the cookie host-only."
         },
         "cacheProvider": {
           "type": "object",
@@ -1101,12 +1090,10 @@
                   "description": "AWS region for the STS endpoint (authMechanism=iamRole only)."
                 },
                 "databaseName": {
-                  "type": "string",
-                  "description": "MongoDB database name"
+                  "type": "string"
                 },
                 "collectionName": {
-                  "type": "string",
-                  "description": "MongoDB collection name"
+                  "type": "string"
                 }
               }
             },
@@ -1150,8 +1137,7 @@
                   "description": "Google Cloud project ID"
                 },
                 "instanceId": {
-                  "type": "string",
-                  "description": "Bigtable instance ID"
+                  "type": "string"
                 }
               }
             }
@@ -1183,7 +1169,7 @@
             "queueNames": {
               "type": "object",
               "description": "Queue name configuration for each message type",
-              "additionalProperties": false,
+              "additionalProperties": true,
               "properties": {
                 "formQueuePath": {
                   "type": "string",
@@ -1196,10 +1182,6 @@
                 "cacheOutputQueuePath": {
                   "type": "string",
                   "description": "Cache data output queue name"
-                },
-                "recommendationsQueuePath": {
-                  "type": "string",
-                  "description": "Recommendations queue name"
                 },
                 "listenerQueuePath": {
                   "type": "string",
@@ -1278,19 +1260,16 @@
                   "type": [
                     "integer",
                     "string"
-                  ],
-                  "description": "Send batch size."
+                  ]
                 },
                 "ReceiveMessageBatchSize": {
                   "type": [
                     "integer",
                     "string"
-                  ],
-                  "description": "Receive batch size."
+                  ]
                 },
                 "eventHubName": {
-                  "type": "string",
-                  "description": "Event Hub name"
+                  "type": "string"
                 },
                 "NamespaceName": {
                   "type": "string",
@@ -1298,7 +1277,6 @@
                 },
                 "PartitionIds": {
                   "type": "array",
-                  "description": "Partition IDs",
                   "items": {
                     "type": "string"
                   }
@@ -1326,6 +1304,10 @@
                     "volumeClaimTemplates": {
                       "$ref": "#/definitions/volumeClaimTemplates",
                       "description": "Persistent volume claim template for the chart-managed Realtime RabbitMQ."
+                    },
+                    "existingClaim": {
+                      "type": "string",
+                      "description": "Name of an existing PersistentVolumeClaim in the release namespace to mount as the RabbitMQ data volume. Applies to type internal only."
                     },
                     "hostname": {
                       "type": "string",
@@ -1386,8 +1368,7 @@
                   "description": "Enable AWS MSK IAM authentication (True/False)."
                 },
                 "bootstrapServers": {
-                  "type": "string",
-                  "description": "MSK bootstrap servers"
+                  "type": "string"
                 }
               }
             }
@@ -1395,7 +1376,6 @@
         },
         "customPlugins": {
           "type": "object",
-          "description": "Custom Realtime plugins configuration",
           "additionalProperties": true,
           "properties": {
             "enabled": {
@@ -1509,11 +1489,11 @@
         },
         "RealtimeAgentAddress": {
           "type": "string",
-          "description": "Address of the Interaction Realtime Agent. Unset leaves the application default."
+          "description": "Address of the Interaction Realtime Agent. Unset keeps the default."
         },
         "RealtimeAgentInProcessPath": {
           "type": "string",
-          "description": "Path to the in-process Realtime Agent assembly. Unset leaves the application default."
+          "description": "Realtime Agent path. Unset keeps the default."
         },
         "SaveProfilePostDecisionResponse": {
           "type": "boolean",
@@ -1521,7 +1501,7 @@
         },
         "CachedAttributeLoadTimeoutMS": {
           "type": "integer",
-          "description": "Timeout in milliseconds for loading cached attribute lists. 0 uses the application default."
+          "description": "Timeout in milliseconds for loading cached attribute lists. 0 keeps the default."
         },
         "MessageHistoryProfileRecordLimit": {
           "type": "integer",
@@ -1530,6 +1510,14 @@
         "MessageHistoryDaysInProfile": {
           "type": "integer",
           "description": "Days of message history retained in the visitor profile."
+        },
+        "DecisionHistoryProfileRecordLimit": {
+          "type": "integer",
+          "description": "Maximum decision-history records retained per visitor profile."
+        },
+        "DecisionHistoryDaysInProfile": {
+          "type": "integer",
+          "description": "Days of decision history retained in the visitor profile."
         },
         "MaxNoEventMetadataInstances": {
           "type": "integer",
@@ -1545,11 +1533,11 @@
         },
         "RedPointMLServiceAddress": {
           "type": "string",
-          "description": "RedPoint ML service address. Unset leaves the application default."
+          "description": "RedPoint ML service address. Unset keeps the default."
         },
         "RedPointMLClientID": {
           "type": "string",
-          "description": "RedPoint ML client identifier. Unset leaves the application default."
+          "description": "RedPoint ML client identifier. Unset keeps the default."
         },
         "EnableProfileMergeEvents": {
           "type": "boolean",
@@ -1561,11 +1549,11 @@
         },
         "RegionLanguageCodeParameter": {
           "type": "string",
-          "description": "Parameter name carrying the region language code. Unset leaves the application default."
+          "description": "Parameter name carrying the region language code. Unset keeps the default."
         },
         "WebVisitorCacheDuration": {
           "type": "integer",
-          "description": "Web visitor cache duration in minutes. 0 uses the application default."
+          "description": "Web visitor cache duration in minutes. 0 keeps the default."
         },
         "EventDaysToPersistOverride": {
           "type": "integer",
@@ -1683,7 +1671,7 @@
             },
             "name": {
               "type": "string",
-              "description": "Service host name (empty = derived at runtime)."
+              "description": "Service host name. Empty uses the default."
             },
             "portNumber": {
               "type": "integer",
@@ -1714,8 +1702,7 @@
           "description": "Argo Rollout settings, used when type is rollout."
         },
         "serviceAccount": {
-          "$ref": "#/definitions/serviceAccount",
-          "description": "ServiceAccount for this service."
+          "$ref": "#/definitions/serviceAccount"
         },
         "terminationGracePeriodSeconds": {
           "type": "integer",
@@ -1790,7 +1777,7 @@
                 },
                 "nlogTarget": {
                   "type": "string",
-                  "description": "Name of an NLog target to which Realtime API log events are also written (the image defines async and logconsole). Empty, the default, disables it and the variable is not emitted."
+                  "description": "Name of an NLog target to which Realtime API log events are also written (async and logconsole are available). Empty disables it."
                 },
                 "other": {
                   "type": "string",
@@ -1968,7 +1955,7 @@
         },
         "instances": {
           "type": "array",
-          "description": "Per-tenant Callback API instances rendered when multitenancy.enabled is true. Each instance uses callbackapi.replicas.",
+          "description": "Per-tenant Callback API instances, used when multitenancy.enabled is true. Each instance uses callbackapi.replicas.",
           "items": {
             "type": "object",
             "additionalProperties": true,
@@ -2015,8 +2002,7 @@
           "description": "Argo Rollout settings, used when type is rollout."
         },
         "serviceAccount": {
-          "$ref": "#/definitions/serviceAccount",
-          "description": "ServiceAccount for this service."
+          "$ref": "#/definitions/serviceAccount"
         },
         "terminationGracePeriodSeconds": {
           "type": "integer",
@@ -2047,10 +2033,6 @@
           "type": "integer",
           "description": "Number of Execution Service pod replicas",
           "minimum": 0
-        },
-        "enableRPIAuthentication": {
-          "type": "boolean",
-          "description": "Enable RPI authentication for this service"
         },
         "internalCache": {
           "type": "object",
@@ -2116,7 +2098,7 @@
               "properties": {
                 "OverrideDirectoryPath": {
                   "type": "boolean",
-                  "description": "When true, inject the state directory path override env vars; when false (default) they are not injected."
+                  "description": "Override the state directory path."
                 },
                 "DirectoryPathOverride": {
                   "type": "string",
@@ -2287,7 +2269,43 @@
           "additionalProperties": true,
           "properties": {
             "maxThreadsPerExecutionService": {
-              "description": "Maximum concurrent worker threads per Execution Service replica."
+              "description": "Maximum concurrent executions per Execution Service replica. RPI also caps it at the memory limit divided by memoryPerActivityBytes."
+            },
+            "memoryPerActivityBytes": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Memory budgeted per concurrent execution, in bytes (RPI default 268435456, 256Mi). 0 removes the memory cap on concurrency."
+            },
+            "minimumMemoryToAcceptWorkBytes": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Smallest container memory limit, in bytes, at which an Execution Service accepts work (RPI default 3221225472, 3Gi). 0 disables the check."
+            },
+            "memoryHighWatermarkPercent": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100,
+              "description": "Memory use, as a percentage of the limit, at which an Execution Service stops accepting work and finishes what is running (RPI default 85). 0 disables memory-aware admission."
+            },
+            "memoryLowWatermarkPercent": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 100,
+              "description": "Memory use, as a percentage of the limit, below which an Execution Service accepts work again (RPI default 70). Must be below memoryHighWatermarkPercent."
+            },
+            "maxWorkflowStartsPerPoll": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Most workflow activities one Execution Service starts per scheduler poll (RPI default 5). 0 is unlimited."
+            },
+            "heartbeatRetryCount": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Attempts the activity heartbeat makes against the operational database before giving up on that heartbeat (RPI default 2)."
+            },
+            "heartbeatLogInterval": {
+              "type": "string",
+              "description": "How often, at most, the running activity's log text is written to the workflow state, as hh:mm:ss (RPI default 00:01:00)."
             },
             "taskTimeout": {
               "description": "Task execution timeout in seconds."
@@ -2301,9 +2319,6 @@
             },
             "executionShutdownWaitForActivity": {
               "description": "Grace period (hh:mm:ss) to wait for in-flight activity before shutdown."
-            },
-            "overrideCustomSQLReservedWords": {
-              "description": "Allow custom SQL reserved-word overrides."
             },
             "rpdmOApiPrefixUri": {
               "description": "URI prefix for the RPDM Operational API."
@@ -2329,7 +2344,7 @@
                   "description": "Maximum concurrent prioritized workflow activities."
                 },
                 "maximumQueueTime": {
-                  "description": "Maximum time (hh:mm:ss) an activity may wait in the priority queue."
+                  "description": "Maximum time (d.hh:mm:ss) an activity may wait in the priority queue."
                 }
               }
             },
@@ -2343,7 +2358,6 @@
                   "description": "Per-job-type allowlist. Each item: {type, jobNames: [ ... ]}.",
                   "items": {
                     "type": "object",
-                    "description": "",
                     "additionalProperties": true,
                     "properties": {
                       "type": {
@@ -2445,7 +2459,7 @@
             },
             "name": {
               "type": "string",
-              "description": "Service host name (empty = derived at runtime)."
+              "description": "Service host name. Empty uses the default."
             },
             "portNumber": {
               "type": "integer",
@@ -2473,16 +2487,13 @@
           "description": "Custom SystemVariables exposed to workflows. Each item: {name, value}.",
           "items": {
             "type": "object",
-            "description": "",
             "additionalProperties": true,
             "properties": {
               "name": {
-                "type": "string",
-                "description": "Variable name."
+                "type": "string"
               },
               "value": {
-                "type": "string",
-                "description": "Variable value."
+                "type": "string"
               }
             }
           }
@@ -2497,12 +2508,10 @@
               "description": "Enable Web PubSub."
             },
             "provider": {
-              "type": "string",
-              "description": "PubSub provider."
+              "type": "string"
             },
             "azureSettings": {
               "type": "object",
-              "description": "Azure PubSub settings.",
               "additionalProperties": true,
               "properties": {
                 "endpoint": {
@@ -2527,8 +2536,23 @@
               "description": "Mercury service address."
             },
             "username": {
-              "type": "string",
-              "description": "Mercury username."
+              "type": "string"
+            }
+          }
+        },
+        "plugins": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "googleAds": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "description": "Save Google Ads Customer Match data files to the file output directory. Requires storage.persistentVolumeClaims.FileOutputDirectory.enabled"
+                }
+              }
             }
           }
         },
@@ -2560,33 +2584,6 @@
               "type": "string",
               "description": "Microsoft.Hosting.Lifetime log level."
             },
-            "newRelic": {
-              "type": "object",
-              "description": "New Relic log forwarding. Set enabled: true and populate Secret key NewRelic_ApiKey.",
-              "additionalProperties": true,
-              "properties": {
-                "enabled": {
-                  "type": "boolean",
-                  "description": "Enable New Relic forwarding."
-                },
-                "httpsEndpoint": {
-                  "type": "string",
-                  "description": "New Relic log ingest endpoint."
-                },
-                "logLevelDefault": {
-                  "type": "string",
-                  "description": "Default forwarded level."
-                },
-                "rpiTrace": {
-                  "type": "string",
-                  "description": "RPITrace level."
-                },
-                "rpiError": {
-                  "type": "string",
-                  "description": "RPIError level."
-                }
-              }
-            },
             "loggly": {
               "type": "object",
               "description": "Loggly log forwarding. Set enabled: true and populate Secret key Loggly_ApiKey.",
@@ -2601,8 +2598,7 @@
                   "description": "Loggly log ingest endpoint."
                 },
                 "logLevelDefault": {
-                  "type": "string",
-                  "description": "Default forwarded level."
+                  "type": "string"
                 },
                 "rpiTrace": {
                   "type": "string",
@@ -2639,13 +2635,29 @@
           "description": "Argo Rollout settings, used when type is rollout."
         },
         "serviceAccount": {
-          "$ref": "#/definitions/serviceAccount",
-          "description": "ServiceAccount for this service."
+          "$ref": "#/definitions/serviceAccount"
         },
         "terminationGracePeriodSeconds": {
           "type": "integer",
-          "description": "Seconds Kubernetes waits for the pod to stop gracefully before killing it.",
+          "description": "Seconds Kubernetes waits for the pod to stop gracefully before killing it. Keep it at least shutdown.drainSeconds + shutdown.stopTimeoutSeconds + 20 so running tasks are handed back before the pod stops.",
           "minimum": 0
+        },
+        "shutdown": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "How the Execution Service hands back its tasks when a pod stops.",
+          "properties": {
+            "drainSeconds": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Seconds running tasks may finish after new work stops, before the rest are stopped."
+            },
+            "stopTimeoutSeconds": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Seconds the Execution Service waits for tasks to cancel before handing them back to another Execution Service."
+            }
+          }
         },
         "type": {
           "type": "string",
@@ -2716,7 +2728,7 @@
         },
         "disableHttpRedirect": {
           "type": "boolean",
-          "description": "Disable app-level HTTP-to-HTTPS redirection. Default false; the redirect is also skipped when the in-cluster auth metadata host is set."
+          "description": "Disable app-level HTTP-to-HTTPS redirection."
         },
         "replicas": {
           "type": "integer",
@@ -2725,7 +2737,7 @@
         },
         "accountLockout": {
           "type": "object",
-          "description": "Account lockout after repeated failed sign-in attempts (deployment-wide; the Integration API shares the same user store). Keys are optional; unset keys use the application defaults.",
+          "description": "Account lockout after repeated failed sign-in attempts, deployment-wide. Keys are optional.",
           "additionalProperties": false,
           "properties": {
             "maxFailedAccessAttempts": {
@@ -2740,7 +2752,7 @@
         },
         "passwordPolicy": {
           "type": "object",
-          "description": "Native-auth password policy enforced when users are created or change their password (deployment-wide; the Integration API shares the same user store)",
+          "description": "Native-auth password policy, deployment-wide",
           "additionalProperties": false,
           "properties": {
             "requiredLength": {
@@ -2788,6 +2800,27 @@
         "refreshTokenLifetimeSeconds": {
           "type": "integer",
           "description": "Native-auth refresh token lifetime in seconds."
+        },
+        "mcpAuthorization": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "MCP client sign-in through the Interaction API",
+          "properties": {
+            "resources": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "MCP server URLs tokens are issued for"
+            },
+            "redirectUris": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "description": "Redirect URIs of hosted MCP clients. Loopback redirects are always allowed"
+            }
+          }
         },
         "microsoftForceLogin": {
           "type": "boolean",
@@ -2892,16 +2925,13 @@
           "description": "Custom SystemVariables exposed to workflows. Each item: {name, value}.",
           "items": {
             "type": "object",
-            "description": "",
             "additionalProperties": true,
             "properties": {
               "name": {
-                "type": "string",
-                "description": "Variable name."
+                "type": "string"
               },
               "value": {
-                "type": "string",
-                "description": "Variable value."
+                "type": "string"
               }
             }
           }
@@ -2916,12 +2946,10 @@
               "description": "Enable Web PubSub."
             },
             "provider": {
-              "type": "string",
-              "description": "PubSub provider."
+              "type": "string"
             },
             "azureSettings": {
               "type": "object",
-              "description": "Azure PubSub settings.",
               "additionalProperties": true,
               "properties": {
                 "endpoint": {
@@ -2946,8 +2974,7 @@
               "description": "Mercury service address."
             },
             "username": {
-              "type": "string",
-              "description": "Mercury username."
+              "type": "string"
             }
           }
         },
@@ -2979,33 +3006,6 @@
               "type": "string",
               "description": "Microsoft.Hosting.Lifetime log level."
             },
-            "newRelic": {
-              "type": "object",
-              "description": "New Relic log forwarding. Set enabled: true and populate Secret key NewRelic_ApiKey.",
-              "additionalProperties": true,
-              "properties": {
-                "enabled": {
-                  "type": "boolean",
-                  "description": "Enable New Relic forwarding."
-                },
-                "httpsEndpoint": {
-                  "type": "string",
-                  "description": "New Relic log ingest endpoint."
-                },
-                "logLevelDefault": {
-                  "type": "string",
-                  "description": "Default forwarded level."
-                },
-                "rpiTrace": {
-                  "type": "string",
-                  "description": "RPITrace level."
-                },
-                "rpiError": {
-                  "type": "string",
-                  "description": "RPIError level."
-                }
-              }
-            },
             "loggly": {
               "type": "object",
               "description": "Loggly log forwarding. Set enabled: true and populate Secret key Loggly_ApiKey.",
@@ -3020,8 +3020,7 @@
                   "description": "Loggly log ingest endpoint."
                 },
                 "logLevelDefault": {
-                  "type": "string",
-                  "description": "Default forwarded level."
+                  "type": "string"
                 },
                 "rpiTrace": {
                   "type": "string",
@@ -3058,8 +3057,7 @@
           "description": "Argo Rollout settings, used when type is rollout."
         },
         "serviceAccount": {
-          "$ref": "#/definitions/serviceAccount",
-          "description": "ServiceAccount for this service."
+          "$ref": "#/definitions/serviceAccount"
         },
         "terminationGracePeriodSeconds": {
           "type": "integer",
@@ -3086,27 +3084,12 @@
         "authMetaHttpEnabled": {
           "type": "boolean",
           "description": "Resolve the RPI authentication metadata over plain HTTP inside the cluster instead of the public HTTPS host."
-        },
-        "productUpdateFeed": {
-          "type": "object",
-          "description": "Product-update feed shown in the RPI client.",
-          "additionalProperties": true,
-          "properties": {
-            "enabled": {
-              "type": "boolean",
-              "description": "Show the Redpoint product-update feed in the RPI client."
-            },
-            "url": {
-              "type": "string",
-              "description": "URL of the product-update feed."
-            }
-          }
         }
       }
     },
     "integrationapi": {
       "type": "object",
-      "description": "Integration API service configuration \u2014 handles external system integrations and Smart Activation communication",
+      "description": "Integration API service configuration",
       "additionalProperties": true,
       "properties": {
         "enabled": {
@@ -3121,6 +3104,14 @@
         "enableRPIAuthentication": {
           "type": "boolean",
           "description": "Enable RPI authentication for this service"
+        },
+        "enableOAuth": {
+          "type": "boolean",
+          "description": "Smart Activation services sign in to the Integration API with the OAuth client oauthClientId. Secret key: RPI_IntegrationAPI_OAuth_ClientSecret. With the rpiwebapi client and secretsManagement.rpiWebApiClientSecret, it must hold the same value as RPI_WebApi_Client_Secret"
+        },
+        "oauthClientId": {
+          "type": "string",
+          "description": "Integration API OAuth client the Smart Activation services sign in with when enableOAuth is true."
         },
         "username": {
           "type": "string",
@@ -3161,8 +3152,7 @@
           "description": "Argo Rollout settings, used when type is rollout."
         },
         "serviceAccount": {
-          "$ref": "#/definitions/serviceAccount",
-          "description": "ServiceAccount for this service."
+          "$ref": "#/definitions/serviceAccount"
         },
         "terminationGracePeriodSeconds": {
           "type": "integer",
@@ -3191,7 +3181,7 @@
             "integer",
             "string"
           ],
-          "description": "Read timeout in milliseconds that the Smart Activation services use when calling the Integration API (emitted only on those pods)."
+          "description": "Read timeout in milliseconds that the Smart Activation services use when calling the Integration API."
         }
       }
     },
@@ -3208,10 +3198,6 @@
           "type": "integer",
           "description": "Number of Node Manager pod replicas",
           "minimum": 0
-        },
-        "enableRPIAuthentication": {
-          "type": "boolean",
-          "description": "Enable RPI authentication for this service"
         },
         "resources": {
           "$ref": "#/definitions/workloadResources",
@@ -3290,16 +3276,13 @@
           "description": "Custom SystemVariables exposed to workflows. Each item: {name, value}.",
           "items": {
             "type": "object",
-            "description": "",
             "additionalProperties": true,
             "properties": {
               "name": {
-                "type": "string",
-                "description": "Variable name."
+                "type": "string"
               },
               "value": {
-                "type": "string",
-                "description": "Variable value."
+                "type": "string"
               }
             }
           }
@@ -3314,12 +3297,10 @@
               "description": "Enable Web PubSub."
             },
             "provider": {
-              "type": "string",
-              "description": "PubSub provider."
+              "type": "string"
             },
             "azureSettings": {
               "type": "object",
-              "description": "Azure PubSub settings.",
               "additionalProperties": true,
               "properties": {
                 "endpoint": {
@@ -3344,8 +3325,7 @@
               "description": "Mercury service address."
             },
             "username": {
-              "type": "string",
-              "description": "Mercury username."
+              "type": "string"
             }
           }
         },
@@ -3377,33 +3357,6 @@
               "type": "string",
               "description": "Microsoft.Hosting.Lifetime log level."
             },
-            "newRelic": {
-              "type": "object",
-              "description": "New Relic log forwarding. Set enabled: true and populate Secret key NewRelic_ApiKey.",
-              "additionalProperties": true,
-              "properties": {
-                "enabled": {
-                  "type": "boolean",
-                  "description": "Enable New Relic forwarding."
-                },
-                "httpsEndpoint": {
-                  "type": "string",
-                  "description": "New Relic log ingest endpoint."
-                },
-                "logLevelDefault": {
-                  "type": "string",
-                  "description": "Default forwarded level."
-                },
-                "rpiTrace": {
-                  "type": "string",
-                  "description": "RPITrace level."
-                },
-                "rpiError": {
-                  "type": "string",
-                  "description": "RPIError level."
-                }
-              }
-            },
             "loggly": {
               "type": "object",
               "description": "Loggly log forwarding. Set enabled: true and populate Secret key Loggly_ApiKey.",
@@ -3418,8 +3371,7 @@
                   "description": "Loggly log ingest endpoint."
                 },
                 "logLevelDefault": {
-                  "type": "string",
-                  "description": "Default forwarded level."
+                  "type": "string"
                 },
                 "rpiTrace": {
                   "type": "string",
@@ -3456,8 +3408,7 @@
           "description": "Argo Rollout settings, used when type is rollout."
         },
         "serviceAccount": {
-          "$ref": "#/definitions/serviceAccount",
-          "description": "ServiceAccount for this service."
+          "$ref": "#/definitions/serviceAccount"
         },
         "terminationGracePeriodSeconds": {
           "type": "integer",
@@ -3526,8 +3477,7 @@
               "description": "Use exported tenant template files"
             },
             "templateTenantFilesPath": {
-              "type": "string",
-              "description": "Path to template tenant files"
+              "type": "string"
             },
             "volumeClaimName": {
               "type": "string",
@@ -3558,8 +3508,7 @@
           "description": "Argo Rollout settings, used when type is rollout."
         },
         "serviceAccount": {
-          "$ref": "#/definitions/serviceAccount",
-          "description": "ServiceAccount for this service."
+          "$ref": "#/definitions/serviceAccount"
         },
         "terminationGracePeriodSeconds": {
           "type": "integer",
@@ -3602,7 +3551,7 @@
           "properties": {
             "isDistributed": {
               "type": "boolean",
-              "description": "Distribute queue processing across Queue Reader replicas. Deploys the chart-managed Redis (workload coordination: locks, partition offsets, deduplication) and RabbitMQ, and wires the Queue Reader to them."
+              "description": "Distribute queue processing across Queue Reader replicas. Deploys the chart-managed Redis and RabbitMQ."
             },
             "tenantIds": {
               "type": "array",
@@ -3615,13 +3564,13 @@
         },
         "internalCache": {
           "type": "object",
-          "description": "Chart-managed Redis that coordinates work across Queue Reader replicas when realtimeConfiguration.isDistributed is true. The cache provider is Redis by application default; the Queue Reader does not use InternalCache state persistence.",
+          "description": "Chart-managed Redis, used when realtimeConfiguration.isDistributed is true.",
           "additionalProperties": true,
           "properties": {
             "redisSettings": {
               "type": "object",
               "additionalProperties": true,
-              "description": "Chart-managed Redis StatefulSet settings. The Queue Reader's connection string is generated into the internal-services Secret (QueueService_RedisCache_ConnectionString), never taken from values.",
+              "description": "Chart-managed Redis settings.",
               "properties": {
                 "resources": {
                   "$ref": "#/definitions/workloadResources",
@@ -3634,6 +3583,10 @@
                 "volumeClaimTemplates": {
                   "$ref": "#/definitions/volumeClaimTemplates",
                   "description": "Persistent volume claim template for the chart-managed Queue Reader Redis."
+                },
+                "existingClaim": {
+                  "type": "string",
+                  "description": "Name of an existing PersistentVolumeClaim in the release namespace to mount as the Redis data volume."
                 },
                 "replicas": {
                   "type": "integer",
@@ -3663,6 +3616,10 @@
                 "volumeClaimTemplates": {
                   "$ref": "#/definitions/volumeClaimTemplates",
                   "description": "Persistent volume claim template for the chart-managed Queue Reader RabbitMQ."
+                },
+                "existingClaim": {
+                  "type": "string",
+                  "description": "Name of an existing PersistentVolumeClaim in the release namespace to mount as the RabbitMQ data volume."
                 },
                 "virtualhost": {
                   "type": "string",
@@ -3738,16 +3695,13 @@
           "description": "Custom SystemVariables exposed to workflows. Each item: {name, value}.",
           "items": {
             "type": "object",
-            "description": "",
             "additionalProperties": true,
             "properties": {
               "name": {
-                "type": "string",
-                "description": "Variable name."
+                "type": "string"
               },
               "value": {
-                "type": "string",
-                "description": "Variable value."
+                "type": "string"
               }
             }
           }
@@ -3762,12 +3716,10 @@
               "description": "Enable Web PubSub."
             },
             "provider": {
-              "type": "string",
-              "description": "PubSub provider."
+              "type": "string"
             },
             "azureSettings": {
               "type": "object",
-              "description": "Azure PubSub settings.",
               "additionalProperties": true,
               "properties": {
                 "endpoint": {
@@ -3806,33 +3758,6 @@
               "type": "string",
               "description": "Microsoft.Hosting.Lifetime log level."
             },
-            "newRelic": {
-              "type": "object",
-              "description": "New Relic log forwarding. Set enabled: true and populate Secret key NewRelic_ApiKey.",
-              "additionalProperties": true,
-              "properties": {
-                "enabled": {
-                  "type": "boolean",
-                  "description": "Enable New Relic forwarding."
-                },
-                "httpsEndpoint": {
-                  "type": "string",
-                  "description": "New Relic log ingest endpoint."
-                },
-                "logLevelDefault": {
-                  "type": "string",
-                  "description": "Default forwarded level."
-                },
-                "rpiTrace": {
-                  "type": "string",
-                  "description": "RPITrace level."
-                },
-                "rpiError": {
-                  "type": "string",
-                  "description": "RPIError level."
-                }
-              }
-            },
             "loggly": {
               "type": "object",
               "description": "Loggly log forwarding. Set enabled: true and populate Secret key Loggly_ApiKey.",
@@ -3847,8 +3772,7 @@
                   "description": "Loggly log ingest endpoint."
                 },
                 "logLevelDefault": {
-                  "type": "string",
-                  "description": "Default forwarded level."
+                  "type": "string"
                 },
                 "rpiTrace": {
                   "type": "string",
@@ -3873,7 +3797,7 @@
             },
             "name": {
               "type": "string",
-              "description": "Service host name (empty = derived at runtime)."
+              "description": "Service host name. Empty uses the default."
             },
             "portNumber": {
               "type": "integer",
@@ -3904,8 +3828,7 @@
           "description": "Argo Rollout settings, used when type is rollout."
         },
         "serviceAccount": {
-          "$ref": "#/definitions/serviceAccount",
-          "description": "ServiceAccount for this service."
+          "$ref": "#/definitions/serviceAccount"
         },
         "terminationGracePeriodSeconds": {
           "type": "integer",
@@ -4046,8 +3969,7 @@
               "description": "Use Azure credentials for Redis"
             },
             "port": {
-              "type": "integer",
-              "description": "Redis port"
+              "type": "integer"
             },
             "resources": {
               "$ref": "#/definitions/resources",
@@ -4075,7 +3997,6 @@
         },
         "replicas": {
           "type": "integer",
-          "description": "Number of replicas.",
           "minimum": 0
         },
         "rollout": {
@@ -4083,8 +4004,7 @@
           "description": "Argo Rollout settings, used when type is rollout."
         },
         "serviceAccount": {
-          "$ref": "#/definitions/serviceAccount",
-          "description": "ServiceAccount for this service."
+          "$ref": "#/definitions/serviceAccount"
         },
         "terminationGracePeriodSeconds": {
           "type": "integer",
@@ -4132,18 +4052,17 @@
       "properties": {
         "installer": {
           "type": "object",
-          "description": "Schema installer Job, run as a pre-install and pre-upgrade hook so the database schema is applied before the service rolls.",
+          "description": "Runs the schema installer before the service starts. While enabled, each upgrade stops the service before the new version starts.",
           "additionalProperties": true,
           "properties": {
             "enabled": {
               "type": "boolean",
               "description": "Run the schema installer. Disable only when the schema is applied out of band."
             },
-            "backoffLimit": {
-              "type": "integer"
-            },
-            "activeDeadlineSeconds": {
-              "type": "integer"
+            "sessionDrainSeconds": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Seconds a schema upgrade waits for the previous pods' database sessions to close before it refuses."
             },
             "resources": {
               "type": "object",
@@ -4485,6 +4404,552 @@
         }
       }
     },
+    "luxsci": {
+      "type": "object",
+      "additionalProperties": true,
+      "description": "LuxSci service (opt-in). Email through LuxSci. Requires PostgreSQL, an SFTP endpoint and a messaging transport.",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "description": "Enable the LuxSci service"
+        },
+        "replicas": {
+          "type": "integer",
+          "description": "Number of LuxSci pod replicas",
+          "minimum": 0
+        },
+        "installer": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Runs the schema installer before the service starts. While enabled, each upgrade stops the service before the new version starts.",
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Run the schema installer. Disable only when the schema is applied out of band."
+            },
+            "sessionDrainSeconds": {
+              "type": "integer",
+              "minimum": 0,
+              "description": "Seconds a schema upgrade waits for the previous pods' database sessions to close before it refuses."
+            },
+            "resources": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          }
+        },
+        "messaging": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Messaging transport selector",
+          "properties": {
+            "provider": {
+              "type": "string",
+              "description": "Active messaging transport",
+              "enum": [
+                "azureeventhubs",
+                "amazonsqs",
+                "googlepubsub"
+              ]
+            }
+          }
+        },
+        "postgres": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "PostgreSQL store. SQL Server is not supported.",
+          "properties": {
+            "reuseOperational": {
+              "type": "boolean",
+              "description": "Use the operational PostgreSQL server. Must be false when databases.operational is SQL Server or secretsManagement.provider is sdk."
+            },
+            "host": {
+              "type": "string",
+              "description": "PostgreSQL host (when reuseOperational=false)"
+            },
+            "port": {
+              "type": "integer"
+            },
+            "database": {
+              "type": "string",
+              "description": "PostgreSQL database name"
+            },
+            "username": {
+              "type": "string",
+              "description": "PostgreSQL username (when reuseOperational=false)"
+            },
+            "sslMode": {
+              "type": "string",
+              "description": "PostgreSQL SSL mode"
+            },
+            "maxPoolSize": {
+              "type": "integer"
+            },
+            "minPoolSize": {
+              "type": "integer"
+            }
+          }
+        },
+        "rds": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "AWS RDS IAM authentication, used under sdk on amazon.",
+          "properties": {
+            "region": {
+              "type": "string",
+              "description": "AWS region of the PostgreSQL server."
+            }
+          }
+        },
+        "integration": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "LuxSci API integration. The API token and secret key are shared Secret keys.",
+          "properties": {
+            "host": {
+              "type": "string",
+              "description": "LuxSci API host. Required when enabled."
+            }
+          }
+        },
+        "users": {
+          "type": "array",
+          "description": "LuxSci users this deployment sends as. Each password is the shared Secret key LuxSci_User_<uid>_Password. Never change a uid after go-live.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "username",
+              "uid"
+            ],
+            "properties": {
+              "username": {
+                "type": "string",
+                "description": "LuxSci login"
+              },
+              "uid": {
+                "type": [
+                  "string",
+                  "integer"
+                ],
+                "description": "LuxSci user id"
+              }
+            }
+          }
+        },
+        "sftp": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "SFTP endpoint LuxSci uploads reports to, reachable by LuxSci on port 22.",
+          "properties": {
+            "host": {
+              "type": "string",
+              "description": "SFTP host. Required when enabled."
+            },
+            "uploadUsername": {
+              "type": "string",
+              "description": "Identity LuxSci uploads reports with. Required when enabled."
+            },
+            "accessUsername": {
+              "type": "string",
+              "description": "Identity the service connects with. Required when enabled."
+            }
+          }
+        },
+        "reportIngest": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Report collection.",
+          "properties": {
+            "catchUpHours": {
+              "type": [
+                "integer",
+                "string"
+              ],
+              "pattern": "^([1-9][0-9]*)?$",
+              "minimum": 1,
+              "description": "How many hours back a missing report window is still requested. Older windows are skipped and their results never reach RPI."
+            },
+            "streams": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "delivery": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "description": "Delivery report.",
+                  "properties": {
+                    "slotMinutes": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "Minutes each requested delivery report covers. Changing it requests the catch-up window again once."
+                    },
+                    "cycleMinutes": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "How often, in minutes, missing delivery reports are requested."
+                    }
+                  }
+                },
+                "opens": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "description": "Opens report.",
+                  "properties": {
+                    "slotMinutes": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "Minutes each requested opens report covers. Changing it requests the catch-up window again once."
+                    },
+                    "cycleMinutes": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "How often, in minutes, missing opens reports are requested."
+                    }
+                  }
+                },
+                "clicks": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "description": "Clicks report.",
+                  "properties": {
+                    "slotMinutes": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "Minutes each requested clicks report covers. Changing it requests the catch-up window again once."
+                    },
+                    "cycleMinutes": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "How often, in minutes, missing clicks reports are requested."
+                    }
+                  }
+                },
+                "fbl": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "description": "Feedback loop (complaints) report.",
+                  "properties": {
+                    "slotMinutes": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "Minutes each requested feedback loop report covers. Changing it requests the catch-up window again once."
+                    },
+                    "cycleMinutes": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "How often, in minutes, missing feedback loop reports are requested."
+                    }
+                  }
+                },
+                "suppression": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "description": "Suppression report.",
+                  "properties": {
+                    "slotMinutes": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "Minutes each requested suppression report covers. Changing it requests the catch-up window again once."
+                    },
+                    "cycleMinutes": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "description": "How often, in minutes, missing suppression reports are requested."
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "eventHubs": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Event Hubs transport settings (messaging.provider=azureeventhubs). Auth via Azure Workload Identity.",
+          "properties": {
+            "fullyQualifiedNamespace": {
+              "type": "string",
+              "description": "Event Hubs namespace FQDN, e.g. <namespace>.servicebus.windows.net."
+            },
+            "inputHub": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "consumerGroup": {
+                  "type": "string"
+                }
+              }
+            },
+            "outputHub": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "name": {
+                  "type": "string"
+                }
+              }
+            },
+            "checkpointing": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "blobServiceUri": {
+                  "type": "string",
+                  "description": "Checkpoint storage blob service URI."
+                },
+                "blobContainerName": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "sqs": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "SQS/SNS transport settings (messaging.provider=amazonsqs).",
+          "properties": {
+            "region": {
+              "type": "string",
+              "description": "AWS region."
+            },
+            "inputQueueUrl": {
+              "type": "string",
+              "description": "Input queue URL. Required when messaging.provider=amazonsqs."
+            },
+            "outputTopicArn": {
+              "type": "string",
+              "description": "Output topic ARN. Required when messaging.provider=amazonsqs."
+            }
+          }
+        },
+        "pubsub": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "Pub/Sub transport settings (messaging.provider=googlepubsub). Auth via GCP Workload Identity.",
+          "properties": {
+            "projectId": {
+              "type": "string",
+              "description": "GCP project ID. Required when messaging.provider=googlepubsub."
+            },
+            "inputTopicId": {
+              "type": "string"
+            },
+            "inputSubscriptionId": {
+              "type": "string"
+            },
+            "outputTopicId": {
+              "type": "string"
+            }
+          }
+        },
+        "luxsciPlugin": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "LuxSci plugin resources owned by RPI. Shared transport identifiers come from the eventHubs/sqs/pubsub blocks.",
+          "properties": {
+            "eventHubs": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "RPI's consumer groups on eventHubs.outputHub. All must exist in the namespace.",
+              "properties": {
+                "sendResultConsumerGroup": {
+                  "type": "string"
+                },
+                "deliveryConsumerGroup": {
+                  "type": "string"
+                },
+                "engagementConsumerGroup": {
+                  "type": "string"
+                },
+                "dispositionConsumerGroup": {
+                  "type": "string"
+                },
+                "suppressionConsumerGroup": {
+                  "type": "string"
+                },
+                "checkpointing": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "blobContainerName": {
+                      "type": "string",
+                      "description": "RPI's own checkpoint container, distinct from the service's."
+                    }
+                  }
+                }
+              }
+            },
+            "sqs": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "RPI's queues, each subscribed to the output topic. Required when messaging.provider=amazonsqs.",
+              "properties": {
+                "outputSendResultQueueUrl": {
+                  "type": "string"
+                },
+                "outputDeliveryQueueUrl": {
+                  "type": "string"
+                },
+                "outputEngagementQueueUrl": {
+                  "type": "string"
+                },
+                "outputDispositionQueueUrl": {
+                  "type": "string"
+                },
+                "outputSuppressionQueueUrl": {
+                  "type": "string"
+                }
+              }
+            },
+            "pubsub": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "RPI's subscriptions on the output topic.",
+              "properties": {
+                "outputSendResultSubscriptionId": {
+                  "type": "string"
+                },
+                "outputDeliverySubscriptionId": {
+                  "type": "string"
+                },
+                "outputEngagementSubscriptionId": {
+                  "type": "string"
+                },
+                "outputDispositionSubscriptionId": {
+                  "type": "string"
+                },
+                "outputSuppressionSubscriptionId": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "resources": {
+          "type": "object",
+          "additionalProperties": true
+        }
+      }
+    },
+    "observability": {
+      "type": "object",
+      "description": "Runtime tracing of the RPI services",
+      "additionalProperties": false,
+      "properties": {
+        "telemetry": {
+          "type": "object",
+          "description": "Runtime tracing",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Turn runtime tracing on. The RPI services restart"
+            },
+            "samplingRatio": {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 1,
+              "description": "Fraction of traces kept at the source. At 1 every span is kept"
+            },
+            "muslServices": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "executionservice",
+                  "nodemanager",
+                  "queuereader",
+                  "interactionapi",
+                  "integrationapi",
+                  "realtimeapi",
+                  "callbackapi",
+                  "deploymentapi",
+                  "rebrandly"
+                ]
+              },
+              "description": "Services whose images are built on Alpine and load the musl profiler"
+            },
+            "instrumentation": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "image": {
+                  "type": "string",
+                  "description": "Instrumentation image, full URI, pinned by digest"
+                },
+                "resources": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "requests": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "cpu": {
+                          "type": "string"
+                        },
+                        "memory": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "limits": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "cpu": {
+                          "type": "string"
+                        },
+                        "memory": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              "description": "Instrumentation image and resources"
+            },
+            "endpoint": {
+              "type": "string",
+              "pattern": "^(|https?://.+)$",
+              "description": "OTLP HTTP collector the services send traces and request metrics to. Required when enabled"
+            },
+            "logs": {
+              "type": "object",
+              "description": "Services that also send their logs, with trace and span ids, to the collector in endpoint",
+              "additionalProperties": false,
+              "properties": {
+                "services": {
+                  "type": "array",
+                  "description": "Services whose logs are sent. Requires endpoint. Empty sends no logs",
+                  "uniqueItems": true,
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "callbackapi",
+                      "deploymentapi",
+                      "executionservice",
+                      "integrationapi",
+                      "interactionapi",
+                      "nodemanager",
+                      "queuereader",
+                      "realtimeapi",
+                      "rebrandly"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "diagnosticsMode": {
       "type": "object",
       "description": "Diagnostics mode configuration for troubleshooting and monitoring",
@@ -4558,12 +5023,10 @@
               "description": "SFTP server hostname"
             },
             "sftpUsername": {
-              "type": "string",
-              "description": "SFTP username"
+              "type": "string"
             },
             "sftpPort": {
-              "type": "string",
-              "description": "SFTP port"
+              "type": "string"
             },
             "useSftp": {
               "type": "boolean",
@@ -4631,11 +5094,14 @@
         },
         "authorizationHost": {
           "type": "string",
-          "description": "OpenID authorization endpoint URL"
+          "description": "Okta: the authorization server's issuer. Keycloak: the Keycloak base address, without the realm. With smartActivation.enabled: the Smart Activation realm address"
+        },
+        "realm": {
+          "type": "string",
+          "description": "Keycloak realm"
         },
         "clientID": {
-          "type": "string",
-          "description": "OpenID client ID"
+          "type": "string"
         },
         "audience": {
           "type": "string",
@@ -4675,6 +5141,14 @@
         "matchNativeUsers": {
           "type": "boolean",
           "description": "Act as the matching RPI user when the provider manages its own users (supportsUserManagement: true)"
+        },
+        "userLookup": {
+          "type": "boolean",
+          "description": "Keycloak: let RPI look up users in the realm through the userLookupClientID client. Secret key CDP_Keycloak_Client_Secret, vault RPI--UserManagement--Keycloak--ClientSecret"
+        },
+        "userLookupClientID": {
+          "type": "string",
+          "description": "Keycloak: client ID RPI looks up users with (client credentials)"
         }
       }
     },
@@ -4684,20 +5158,17 @@
       "additionalProperties": true,
       "properties": {
         "SMTP_SenderAddress": {
-          "type": "string",
-          "description": "Sender email address"
+          "type": "string"
         },
         "SMTP_SenderName": {
-          "type": "string",
-          "description": "Sender display name"
+          "type": "string"
         },
         "SMTP_Address": {
           "type": "string",
           "description": "SMTP server hostname"
         },
         "SMTP_Port": {
-          "type": "integer",
-          "description": "SMTP server port"
+          "type": "integer"
         },
         "EnableSSL": {
           "type": "boolean",
@@ -4708,8 +5179,21 @@
           "description": "Use authentication credentials for SMTP"
         },
         "SMTP_Username": {
-          "type": "string",
-          "description": "SMTP authentication username"
+          "type": "string"
+        },
+        "SMTP_TimeoutSeconds": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Seconds to wait for the SMTP server before a send is abandoned"
+        },
+        "SMTP_SendRetryWindowSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Seconds an alert email is retried after a transient SMTP failure. 0 disables retry"
+        },
+        "SMTP_NotificationRetentionDays": {
+          "type": "integer",
+          "description": "Days an undelivered alert notification stays eligible for redelivery"
         }
       }
     },
@@ -4717,10 +5201,40 @@
       "type": "object",
       "description": "Ingress configuration for external access to RPI services",
       "additionalProperties": true,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "gateway"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "required": [
+              "gateway"
+            ],
+            "properties": {
+              "gateway": {
+                "required": [
+                  "name"
+                ],
+                "properties": {
+                  "name": {
+                    "minLength": 1
+                  }
+                }
+              }
+            }
+          }
+        }
+      ],
       "properties": {
         "controller": {
           "type": "object",
-          "description": "Ingress controller configuration",
           "additionalProperties": true,
           "properties": {
             "enabled": {
@@ -4747,7 +5261,7 @@
         },
         "tls": {
           "type": "array",
-          "description": "TLS configuration entries (rendered when certificateSource=kubernetes)",
+          "description": "TLS configuration entries. Applies when certificateSource=kubernetes",
           "items": {
             "type": "object",
             "additionalProperties": true,
@@ -4780,7 +5294,6 @@
         },
         "privateLink": {
           "type": "object",
-          "description": "Private link configuration",
           "additionalProperties": true,
           "properties": {
             "azure": {
@@ -4832,6 +5345,10 @@
             "smartactivation": {
               "type": "string",
               "description": "Smart Activation hostname or subdomain"
+            },
+            "mcpserver": {
+              "type": "string",
+              "description": "RPI MCP Server hostname or subdomain"
             }
           }
         },
@@ -4863,22 +5380,34 @@
     },
     "networkPolicy": {
       "type": "object",
-      "description": "Kubernetes Network Policy configuration",
       "additionalProperties": true,
       "properties": {
         "enabled": {
           "type": "boolean",
           "description": "Enable Kubernetes network policies"
         },
+        "restrictRpiEgress": {
+          "type": "boolean",
+          "description": "Apply the outbound policies to every RPI service, including Rebrandly, Twilio Messaging, LuxSci and the RPI MCP server, as well as Smart Activation. When false, RPI services keep unrestricted outbound traffic."
+        },
         "allowDNS": {
           "type": "boolean",
           "description": "Allow DNS egress from every service pod when the network policy is enabled."
+        },
+        "additionalEgressPorts": {
+          "type": "array",
+          "description": "Extra TCP ports service pods may open to any destination when the network policy is enabled, such as a database server on a non-default port. Network permission only; it does not configure any connection.",
+          "items": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535
+          },
+          "uniqueItems": true
         }
       }
     },
     "serviceMesh": {
       "type": "object",
-      "description": "Service mesh configuration",
       "additionalProperties": true,
       "properties": {
         "enabled": {
@@ -4900,17 +5429,14 @@
             "additionalProperties": true,
             "properties": {
               "name": {
-                "type": "string",
-                "description": "Server name"
+                "type": "string"
               },
               "podSelector": {
                 "type": "object",
-                "description": "Pod label selector",
                 "additionalProperties": true
               },
               "port": {
-                "type": "integer",
-                "description": "Service port"
+                "type": "integer"
               },
               "proxyProtocol": {
                 "type": "string",
@@ -4964,31 +5490,25 @@
           "description": "Toleration effect (e.g., NoSchedule)"
         },
         "key": {
-          "type": "string",
-          "description": "Toleration key"
+          "type": "string"
         },
         "operator": {
           "type": "string",
           "description": "Toleration operator (e.g., Equal, Exists)"
         },
         "value": {
-          "type": "string",
-          "description": "Toleration value"
+          "type": "string"
         }
       }
     },
     "redpointAI": {
       "type": "object",
-      "description": "Redpoint AI configuration for natural language, cognitive search, and model storage",
+      "description": "Redpoint AI. Each capability is enabled on its own; the model endpoint, API version, deployment and credential here are shared by every capability that consumes a model.",
       "additionalProperties": false,
       "properties": {
-        "enabled": {
-          "type": "boolean",
-          "description": "Enable Redpoint AI features"
-        },
-        "naturalLanguage": {
+        "model": {
           "type": "object",
-          "description": "Natural language AI settings (OpenAI / Azure OpenAI)",
+          "description": "The model every Redpoint AI capability uses. Read whenever a capability that consumes a model is enabled.",
           "additionalProperties": false,
           "properties": {
             "ApiBase": {
@@ -5002,55 +5522,147 @@
             "ChatGptEngine": {
               "type": "string",
               "description": "ChatGPT model engine name"
+            }
+          }
+        },
+        "nlp": {
+          "type": "object",
+          "description": "Natural language rule building on the RPI services, and everything only it uses.",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean",
+              "description": "Enable natural language rule building"
             },
             "ChatGptTemp": {
               "type": "number",
               "description": "ChatGPT temperature setting"
+            },
+            "cognitiveSearch": {
+              "type": "object",
+              "description": "Azure Cognitive Search settings",
+              "additionalProperties": false,
+              "properties": {
+                "SearchEndpoint": {
+                  "type": "string",
+                  "description": "Cognitive Search endpoint URL"
+                }
+              }
+            },
+            "modelStorage": {
+              "type": "object",
+              "description": "Model storage settings",
+              "additionalProperties": false,
+              "properties": {
+                "EmbeddingsModel": {
+                  "type": "string"
+                },
+                "ModelDimensions": {
+                  "type": "integer"
+                },
+                "ContainerName": {
+                  "type": "string",
+                  "description": "Blob container name for models"
+                },
+                "BlobFolder": {
+                  "type": "string"
+                }
+              }
+            },
+            "logging": {
+              "type": "object",
+              "description": "RedpointAI logging settings",
+              "additionalProperties": false,
+              "properties": {
+                "enableTrace": {
+                  "type": "boolean",
+                  "description": "Verbose NLP request/response tracing for diagnostics (default false)"
+                }
+              }
             }
           }
         },
-        "logging": {
+        "mcp": {
           "type": "object",
-          "description": "RedpointAI logging settings",
+          "description": "RPI MCP Server: the RPI Integration API as Model Context Protocol tools.",
           "additionalProperties": false,
           "properties": {
-            "enableTrace": {
+            "enabled": {
               "type": "boolean",
-              "description": "Verbose NLP request/response tracing for diagnostics (default false)"
-            }
-          }
-        },
-        "cognitiveSearch": {
-          "type": "object",
-          "description": "Azure Cognitive Search settings",
-          "additionalProperties": false,
-          "properties": {
-            "SearchEndpoint": {
-              "type": "string",
-              "description": "Cognitive Search endpoint URL"
-            }
-          }
-        },
-        "modelStorage": {
-          "type": "object",
-          "description": "Model storage settings",
-          "additionalProperties": false,
-          "properties": {
-            "EmbeddingsModel": {
-              "type": "string",
-              "description": "Embeddings model name"
+              "description": "Enable the RPI MCP Server"
             },
-            "ModelDimensions": {
+            "defaultClientId": {
+              "type": "string",
+              "description": "RPI tenant identifier (GUID) the AI tooling serves, sent as the X-ClientID header. Required when enabled"
+            },
+            "auth": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "entraAppId": {
+                  "type": "string",
+                  "description": "Application (client) ID of the rpi-mcp app registration. Required when MicrosoftEntraID.enabled. Its credential is an AKS federated credential under secretsManagement.provider sdk, otherwise the Secret key RPI_MCP_Entra_Client_Secret"
+                }
+              }
+            },
+            "writeTools": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "description": "Offer the audience and selection rule authoring tools"
+                }
+              }
+            },
+            "replicaCount": {
               "type": "integer",
-              "description": "Model embedding dimensions"
+              "enum": [
+                1
+              ],
+              "description": "Must be 1. MCP sessions are held in the server process"
             },
-            "ContainerName": {
-              "type": "string",
-              "description": "Blob container name for models"
+            "terminationGracePeriodSeconds": {
+              "type": "integer",
+              "description": "Shutdown grace period. Covers the longest tool poll budget"
             },
-            "BlobFolder": {
-              "type": "string",
-              "description": "Blob folder name for models"
+            "service": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "port": {
+                  "type": "integer",
+                  "description": "Service and container port"
+                }
+              }
+            },
+            "serviceAccount": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "enabled": {
+                  "type": "boolean",
+                  "description": "Create a dedicated ServiceAccount"
+                }
+              }
+            },
+            "securityContext": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "runAsUser": {
+                  "type": "integer",
+                  "description": "Pod runAsUser. Defaults to the image's own runtime user"
+                },
+                "runAsGroup": {
+                  "type": "integer",
+                  "description": "Pod runAsGroup"
+                }
+              }
+            },
+            "resources": {
+              "type": "object",
+              "description": "Container resource requests and limits"
             }
           }
         }
@@ -5131,21 +5743,13 @@
           "description": "Number of Keycloak pod replicas",
           "minimum": 0
         },
-        "hostname": {
-          "type": "string",
-          "description": "Keycloak hostname"
-        },
         "username": {
           "type": "string",
           "description": "Keycloak admin username"
         },
         "database_name": {
           "type": "string",
-          "description": "Keycloak database name"
-        },
-        "realm_name": {
-          "type": "string",
-          "description": "Keycloak realm name"
+          "description": "Name of the Keycloak database, on the operational database server"
         },
         "resources": {
           "$ref": "#/definitions/workloadResources",
@@ -5188,6 +5792,10 @@
           "description": "Number of Init Service pod replicas",
           "minimum": 0
         },
+        "sso_enabled": {
+          "type": "boolean",
+          "description": "Enable SSO for the Init Service"
+        },
         "database": {
           "type": "object",
           "description": "Init service database configuration",
@@ -5199,8 +5807,7 @@
               "additionalProperties": true,
               "properties": {
                 "name": {
-                  "type": "string",
-                  "description": "Database name"
+                  "type": "string"
                 }
               }
             }
@@ -5234,33 +5841,6 @@
             "rollout",
             "StatefulSet"
           ]
-        }
-      }
-    },
-    "messageq": {
-      "type": "object",
-      "description": "Message Queue service configuration (Smart Activation component)",
-      "additionalProperties": true,
-      "properties": {
-        "username": {
-          "type": "string",
-          "description": "Message queue username"
-        },
-        "resources": {
-          "$ref": "#/definitions/resources",
-          "description": "CPU and memory resource requests and limits"
-        },
-        "podDisruptionBudget": {
-          "$ref": "#/definitions/podDisruptionBudget",
-          "description": "PodDisruptionBudget for this service."
-        },
-        "securityContext": {
-          "$ref": "#/definitions/workloadSecurityContext",
-          "description": "Security context for this service; overrides the chart-wide securityContext."
-        },
-        "volumeClaimTemplates": {
-          "$ref": "#/definitions/volumeClaimTemplatesStorageOnly",
-          "description": "Persistent volume claim template for this service."
         }
       }
     },
@@ -5469,7 +6049,7 @@
     },
     "podLabels": {
       "type": "object",
-      "description": "Labels applied to pod templates only (not Deployment metadata)",
+      "description": "Labels applied to pods",
       "additionalProperties": {
         "type": "string"
       }
@@ -5494,7 +6074,7 @@
     },
     "databaseUpgrade": {
       "type": "object",
-      "description": "Automatic database upgrade job - calls the upgrade endpoint after an image tag change. The net-utils image resolves through the canonical rpi.image helper; override via global.deployment.images.overrides.net-utils or global.deployment.images.nameOverrides.net-utils.",
+      "description": "Automatic database upgrade job - calls the upgrade endpoint after an image tag change.",
       "additionalProperties": true,
       "properties": {
         "enabled": {
@@ -5569,7 +6149,7 @@
             "properties": {
               "enabled": {
                 "type": "boolean",
-                "description": "Render this validation pod. Default true; set false to skip the entry without deleting it."
+                "description": "Enable this validation pod. Set false to skip the entry without deleting it."
               },
               "name": {
                 "type": "string",
@@ -5606,23 +6186,23 @@
     },
     "securityContext": {
       "$ref": "#/definitions/chartSecurityContext",
-      "description": "Global pod security context overrides (merged with defaults from _defaults.tpl)"
+      "description": "Global pod security context overrides"
     },
     "livenessProbe": {
       "$ref": "#/definitions/probe",
-      "description": "Global liveness probe overrides (merged with defaults from _defaults.tpl)"
+      "description": "Global liveness probe overrides"
     },
     "readinessProbe": {
       "$ref": "#/definitions/probe",
-      "description": "Global readiness probe overrides (merged with defaults from _defaults.tpl)"
+      "description": "Global readiness probe overrides"
     },
     "startupProbe": {
       "$ref": "#/definitions/probe",
-      "description": "Global startup probe overrides (merged with defaults from _defaults.tpl)"
+      "description": "Global startup probe overrides"
     },
     "topologySpreadConstraints": {
       "type": "object",
-      "description": "Global topology spread constraints overrides (merged with defaults from _defaults.tpl)",
+      "description": "Global topology spread constraints overrides",
       "additionalProperties": true,
       "properties": {
         "enabled": {
@@ -5741,12 +6321,10 @@
         },
         "karpenter": {
           "type": "object",
-          "description": "Karpenter NodePool configuration",
           "additionalProperties": true,
           "properties": {
             "nodePool": {
               "type": "object",
-              "description": "nodePool settings.",
               "additionalProperties": true,
               "properties": {
                 "disruption": {
@@ -6385,7 +6963,6 @@
     },
     "serviceAccount": {
       "type": "object",
-      "description": "ServiceAccount for this service.",
       "additionalProperties": true,
       "properties": {
         "enabled": {

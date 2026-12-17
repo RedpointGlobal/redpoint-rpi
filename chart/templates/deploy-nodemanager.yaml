@@ -164,8 +164,9 @@ spec:
             matchLabels:
               app.kubernetes.io/name: {{ $name }}
       {{- end }}
-      {{- if eq (include "rpi.cloudSqlProxy.enabled" .) "true" }}
+      {{- if or (eq (include "rpi.cloudSqlProxy.enabled" .) "true") (eq (include "rpi.telemetry.enabled" .) "true") }}
       initContainers:
+        {{- include "rpi.otel.initContainer" (dict "root" .) | nindent 8 }}
         {{- include "rpi.block.cloudSqlProxy.sidecar" . | nindent 8 }}
       {{- end }}
       containers:
@@ -185,8 +186,6 @@ spec:
           value: {{ $execCfg.jobExecution.maxThreadsPerExecutionService | quote }}
         - name: RPIExecution__ExecutionShutdownWaitForActivity
           value: {{ $execCfg.jobExecution.executionShutdownWaitForActivity | quote }}
-        - name: RPIExecution__OverrideCustomSQLReservedWords
-          value: {{ $execCfg.jobExecution.overrideCustomSQLReservedWords | quote }}
         - name: RPIExecution__RPDMOApiPrefixUri
           value: {{ $execCfg.jobExecution.rpdmOApiPrefixUri | quote }}
         - name: RPIExecution__TaskTimeout
@@ -241,7 +240,7 @@ spec:
         - name: RPI__ServiceHostPortNumber
           value: {{ $cfg.serviceHost.portNumber | quote }}
         {{- end }}
-        {{- if and .Values.OpenIdProviders.enabled (eq .Values.OpenIdProviders.name "keycloak") }}
+        {{- if and .Values.OpenIdProviders.enabled (eq .Values.OpenIdProviders.name "keycloak") (or .Values.smartActivation.enabled .Values.OpenIdProviders.userLookup) }}
         - name: RPI__UserManagement__UseNativeUserManagement
           value: {{ $cfg.userManagement.useNativeUserManagement | quote }}
         - name: RPI__UserManagement__UseExternalUserManagement
@@ -252,14 +251,14 @@ spec:
         - name: RPI__UserManagement__UseExternalUserManagement
           value: {{ $cfg.userManagement.useExternalUserManagement | quote }}
         {{- end }}
-        {{- if .Values.OpenIdProviders.enabled }}
-        {{- if eq .Values.OpenIdProviders.name "keycloak" }}
+        {{- if and .Values.OpenIdProviders.enabled (eq .Values.OpenIdProviders.name "keycloak") (or .Values.smartActivation.enabled .Values.OpenIdProviders.userLookup) }}
         - name: RPI__UserManagement__Keycloak__Address
-          value: "http://cdp-keycloak/auth/"
+          value: {{ if .Values.smartActivation.enabled }}"http://cdp-keycloak/auth/"{{ else }}{{ printf "%s/" (trimSuffix "/" .Values.OpenIdProviders.authorizationHost) | quote }}{{ end }}
         - name: RPI__UserManagement__Keycloak__Realm
-          value: redpoint-mercury
+          value: {{ if .Values.smartActivation.enabled }}redpoint-mercury{{ else }}{{ .Values.OpenIdProviders.realm | quote }}{{ end }}
         - name: RPI__UserManagement__Keycloak__ClientId
-          value: rpi-service
+          value: {{ if .Values.smartActivation.enabled }}rpi-service{{ else }}{{ .Values.OpenIdProviders.userLookupClientID | quote }}{{ end }}
+        {{- if not (eq .Values.secretsManagement.provider "sdk") }}
         - name: RPI__UserManagement__Keycloak__ClientSecret
           valueFrom:
             secretKeyRef:
@@ -312,13 +311,13 @@ spec:
           value: {{  $diag.dotNetTools.path  | quote }}
         - name: RPI__Diagnostics__UseDotNetTools__UseCounters
           value: {{ $diag.dotNetTools.useCounters | quote }}
-        - name: RPI__Diagnostics__UseDotNetTools__CounterProviderList
-          value: '["System.Runtime", "Microsoft.Extensions.Diagnostics.ResourceMonitoring"]'
         - name: RPI__Diagnostics__UseDotNetTools__UseGcDump
           value: {{ $diag.dotNetTools.useGcDump | quote }}
         {{- end }}
         {{- with (include "rpi.secrets.sdk.envvars" . | trim) }}{{- . | nindent 8 }}{{- end }}
+        {{- with (include "rpi.secrets.optional.envvars" (dict "root" . "name" "nodemanager") | trim) }}{{- . | nindent 8 }}{{- end }}
         {{- with (include "rpi.cloudidentity.envvars" . | trim) }}{{- . | nindent 8 }}{{- end }}
+        {{- with (include "rpi.otel.envvars" (dict "root" . "name" "nodemanager") | trim) }}{{- . | nindent 8 }}{{- end }}
         {{- with (include "rpi.cloudidentity.awsAccessKeyEnvvars" . | trim) }}{{- . | nindent 8 }}{{- end }}
         {{- include "rpi.customCACerts.envVar" . | nindent 8 }}
         {{- if (($dw.bigquery | default dict).enabled | default false) }}
@@ -331,8 +330,6 @@ spec:
         {{- end }}
         - name: RPIClient__applicationSupportURL
           value: "https://support.redpointglobal.com"
-        - name: Authentication__EnableRPIAuthentication
-          value: {{ $cfg.enableRPIAuthentication | quote }}
         - name: RPI__FileOutput__AllowClientOverrides
           value: {{ $cfg.fileOutput.allowClientOverrides | quote }}
         - name: RPI__FileOutput__AllowAllServerLocations
@@ -347,6 +344,12 @@ spec:
           value: {{ .Values.SMTPSettings.EnableSSL | quote }}
         - name: RPI__SMTP__UseCredentials
           value: {{ .Values.SMTPSettings.UseCredentials | quote }}
+        - name: RPI__SMTP__TimeoutSeconds
+          value: {{ .Values.SMTPSettings.SMTP_TimeoutSeconds | quote }}
+        - name: RPI__SMTP__SendRetryWindowSeconds
+          value: {{ .Values.SMTPSettings.SMTP_SendRetryWindowSeconds | quote }}
+        - name: RPI__SMTP__NotificationRetentionDays
+          value: {{ .Values.SMTPSettings.SMTP_NotificationRetentionDays | quote }}
         {{- if .Values.SMTPSettings.UseCredentials }}
         {{- if not (eq .Values.secretsManagement.provider "sdk") }}
         - name: RPI__SMTP__Username
@@ -358,8 +361,6 @@ spec:
               key: SMTP_Password
         {{- end }}
         {{- end }}
-        - name: DisableHttpRedirect
-          value: "true"
         {{- if not (eq .Values.secretsManagement.provider "sdk") }}
         - name: CONNECTIONSTRINGS__LOGGINGDATABASE
           valueFrom:
@@ -373,7 +374,7 @@ spec:
               name: {{ include "rpi.secrets.secretName" . | quote }}
         {{- end }}
         {{- with (include "rpi.operationalDatabaseType.envvar" . | trim) }}{{- . | nindent 8 }}{{- end }}
-        {{- if .Values.redpointAI.enabled }}
+        {{- if .Values.redpointAI.nlp.enabled }}
         {{- if not (eq .Values.secretsManagement.provider "sdk") }}
         - name: RPI__NLP__ApiKey
           valueFrom:
@@ -392,27 +393,27 @@ spec:
               name: {{ include "rpi.secrets.secretName" . | quote }}
         {{- end }}
         {{- end }}
-        {{- if .Values.redpointAI.enabled }}
+        {{- if .Values.redpointAI.nlp.enabled }}
         - name: RPI__NLP__ApiBase
-          value: {{ .Values.redpointAI.naturalLanguage.ApiBase | quote }} 
+          value: {{ .Values.redpointAI.model.ApiBase | quote }} 
         - name: RPI__NLP__ApiVersion
-          value: {{ .Values.redpointAI.naturalLanguage.ApiVersion | quote }}
+          value: {{ .Values.redpointAI.model.ApiVersion | quote }}
         - name: RPI__NLP__ChatGptEngine
-          value: {{ .Values.redpointAI.naturalLanguage.ChatGptEngine | quote }} 
+          value: {{ .Values.redpointAI.model.ChatGptEngine | quote }} 
         - name: RPI__NLP__ChatGptTemp
-          value: {{ .Values.redpointAI.naturalLanguage.ChatGptTemp | quote }}
+          value: {{ .Values.redpointAI.nlp.ChatGptTemp | quote }}
         - name: RPI__NLP__SearchEndpoint
-          value: {{ .Values.redpointAI.cognitiveSearch.SearchEndpoint | quote }} 
+          value: {{ .Values.redpointAI.nlp.cognitiveSearch.SearchEndpoint | quote }} 
         - name: RPI__NLP__EmbeddingsModel
-          value: {{ .Values.redpointAI.modelStorage.EmbeddingsModel | quote }}
+          value: {{ .Values.redpointAI.nlp.modelStorage.EmbeddingsModel | quote }}
         - name: RPI__NLP__Model__ModelDimensions
-          value: {{ .Values.redpointAI.modelStorage.ModelDimensions | quote }}
+          value: {{ .Values.redpointAI.nlp.modelStorage.ModelDimensions | quote }}
         - name: RPI__NLP__Model__ContainerName
-          value: {{ .Values.redpointAI.modelStorage.ContainerName | quote }}
+          value: {{ .Values.redpointAI.nlp.modelStorage.ContainerName | quote }}
         - name: RPI__NLP__Model__BlobFolder
-          value: {{ .Values.redpointAI.modelStorage.BlobFolder | quote }}
+          value: {{ .Values.redpointAI.nlp.modelStorage.BlobFolder | quote }}
         - name: RPI__NLP__EnableTrace
-          value: {{ .Values.redpointAI.logging.enableTrace | quote }}
+          value: {{ .Values.redpointAI.nlp.logging.enableTrace | quote }}
         {{- end }}
         {{- range $i, $v := $cfg.systemVariables }}
         - name: SystemVariables__Variables__{{ $i }}__Name
@@ -444,25 +445,6 @@ spec:
             secretKeyRef:
               name: {{ include "rpi.secrets.secretName" . | quote }}
               key: Mercury_Password
-        {{- end }}
-        {{- end }}
-        {{- if $cfg.logging.newRelic.enabled }}
-        - name: Logging__NewRelic__Enabled
-          value: "true"
-        - name: Logging__NewRelic__HttpsEndpoint
-          value: {{ $cfg.logging.newRelic.httpsEndpoint | quote }}
-        - name: Logging__NewRelic__LogLevel__Default
-          value: {{ $cfg.logging.newRelic.logLevelDefault | quote }}
-        - name: Logging__NewRelic__RPITrace
-          value: {{ $cfg.logging.newRelic.rpiTrace | quote }}
-        - name: Logging__NewRelic__RPIError
-          value: {{ $cfg.logging.newRelic.rpiError | quote }}
-        {{- if not (eq .Values.secretsManagement.provider "sdk") }}
-        - name: Logging__NewRelic__ApiKey
-          valueFrom:
-            secretKeyRef:
-              name: {{ include "rpi.secrets.secretName" . | quote }}
-              key: NewRelic_ApiKey
         {{- end }}
         {{- end }}
         {{- if $cfg.logging.loggly.enabled }}
@@ -524,6 +506,7 @@ spec:
         {{- end }}
         {{- end }}
         volumeMounts:
+          {{- include "rpi.otel.volumeMount" (dict "root" .) | nindent 10 }}
           - name: tempstore
             mountPath: /tmp
           {{- if (($dw.bigquery | default dict).enabled | default false) }}
@@ -561,6 +544,7 @@ spec:
           {{- include "rpi.customCACerts.volumeMount" . | nindent 10 }}
           {{- include "rpi.cloudidentity.googleVolumeMounts" . | nindent 10 }}
       volumes:
+        {{- include "rpi.otel.volume" (dict "root" .) | nindent 8 }}
         - name: tempstore
           emptyDir: {}
         {{- if (($dw.bigquery | default dict).enabled | default false) }}

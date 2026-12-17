@@ -4,7 +4,10 @@
 # Only set the values you need to customize. All internal
 # defaults (health probes, security contexts, logging levels,
 # service ports, rollout strategies, etc.) are managed by the
-# chart via _defaults.tpl.
+# chart.
+#
+# Configuration examples and guidance:
+# https://rpi-helm-assistant.redpointcdp.com/reference/
 # ============================================================
 
 # ==========================
@@ -15,6 +18,7 @@ global:
     # Deployment mode: standard | demo
     # standard: production deployment
     # demo: deploys embedded MSSQL + MongoDB containers for local dev/evaluation
+    #   connect with server_host rpi-demo-mssql, username sa and the password in Secret rpi-demo-mode, key DEMOMode_SQL_Password
     mode: standard
     # Cloud environment: azure, amazon, google, selfhosted
     platform: amazon
@@ -22,7 +26,7 @@ global:
     images:
       registry: rg1acrpub.azurecr.io/docker/redpointglobal/releases
       # RPI version: <major.minor>.<year>-<MMDD>-<HHMM>
-      tag: "7.8.20261215.1238"
+      tag: "7.9.20261211.858"
       imagePullPolicy: Always
       imagePullSecret:
         enabled: true
@@ -31,18 +35,8 @@ global:
       # {registry}/net-utils:{tag}. Override via overrides or nameOverrides below.
       # Image resolution priority: overrides > nameOverrides > default ({registry}/{service-name}:{tag})
       #
-      # overrides: Full URI per service, used verbatim (no registry/tag appended).
-      #   Use when images are in different registries or have custom tags.
-      # overrides:
-      #   rpi-interactionapi: 123456789.dkr.ecr.us-east-1.amazonaws.com/rpi:interactionapi-7.7.20260220.1524
-      #   rpi-redis: 123456789.dkr.ecr.us-east-1.amazonaws.com/rpi:rediscache-7.7.20260220.1524
-      #
-      # nameOverrides: Replaces just the image name, keeps global registry and tag.
-      #   Use when images are in the same registry with the same tag but different names.
-      #   Result: {registry}/{nameOverride}:{tag}
-      # nameOverrides:
-      #   rpi-deploymentapi: redpoint-interaction-configuration-editor
-      #   rpi-interactionapi: redpoint-interaction-client
+      # overrides: full URI per service, used verbatim (no registry/tag appended).
+      # nameOverrides: replaces the image name only, keeping registry and tag.
     # Optional: set the pod's timezone (e.g., "America/New_York"); leave empty to use default UTC
     podTimezone: "" #
 
@@ -61,27 +55,8 @@ resources:
 # ==========================
 # Per-Service Overridable Settings
 # ==========================
-# These settings are defined in _defaults.tpl and can be overridden per service.
+# Overridable per service.
 # Example: deploymentapi.enableProbes, executionservice.replicas, etc.
-#
-# Common per-service settings:
-#   enableProbes: true          # Set to false to disable all probes (liveness, readiness, startup)
-#   replicas: 1                 # Number of pod replicas
-#   enableRPIAuthentication: true
-#   enableSwagger: true
-#   serviceMesh: true/false     # Per-service Linkerd opt-out
-#   cloudIdentity: true/false   # Per-service cloud identity opt-in (per-service mode only)
-#   autoscaling:
-#     enabled: false
-#     type: hpa
-#     minReplicas: 2
-#     maxReplicas: 5
-#   resources:
-#     requests: { cpu: 50m, memory: 256Mi }
-#     limits: { memory: 3Gi }
-#   logging:
-#     default: Error
-#     database: Error
 
 # ==========================
 # Pod Anti-Affinity
@@ -115,16 +90,15 @@ customCACerts:
 # Annotations applied to all resource types: ServiceAccounts, Services, Deployments, and Pods.
 # Use this for org-wide annotations (cost center, support email, alert routing, etc.).
 commonAnnotations: {}
+
+# Environment variables applied to every RPI application service (including
+# Rebrandly, Twilio Messaging and LuxSci). Chart-managed infrastructure and CDP
+# workloads never receive them.
+commonEnvVars: []
 # commonAnnotations:
 #   myorg.com/cost-center: "1234"
 #   myorg.com/support-email: "team@example.com"
 #   myorg.com/alert-channel: "email,pagerduty"
-
-# Environment variables applied to every RPI application service 
-#   commonEnvVars:
-#     - name: DT_TAGS
-#       value: "app=rpi environment=prod"
-commonEnvVars: []
 
 # Per-resource-type overrides (merged with commonAnnotations)
 serviceAccountAnnotations: {}
@@ -147,8 +121,6 @@ databases:
     # Password: shared Secret key Operations_Database_Server_Password
     pulse_database_name: <my-pulse-database-name>
     pulse_logging_database_name: <my-logging-database-name>
-    # Schema the Deployment API uses within the operational database.
-    databaseSchema: "dbo"
     encrypt: true
 
     # Cloud SQL Auth Proxy for the operational database (GKE; PostgreSQL or SQL Server).
@@ -163,20 +135,10 @@ databases:
       # port: 5432
       # Use the Cloud SQL instance's private IP (requires VPC peering between GKE and Cloud SQL).
       privateIp: true
-      # Use IAM database authentication instead of password auth. PostgreSQL only;
-      # ignored for SQL Server (Cloud SQL for SQL Server has no IAM DB auth via the
-      # proxy). When true, connections authenticate as
-      # cloudIdentity.google.serviceAccountEmail with no password. The service
-      # account must be registered as a Cloud SQL IAM user:
-      #   gcloud sql users create <sa-email> --type=cloud_iam_service_account ...
+      # IAM database authentication as cloudIdentity.google.serviceAccountEmail. PostgreSQL only.
       autoIamAuthn: false
-      # Graceful shutdown window; proxy drains connections before exiting.
+      # Proxy shutdown window.
       terminationGracePeriod: "30s"
-      # Authentication mode is auto-detected:
-      # - Workload Identity (default): the pod's service account must be bound to
-      #   a GCP service account with roles/cloudsql.client. No key file.
-      # - Service-account key file: used when cloudIdentity.google.configMapName is
-      #   set, reusing the platform-wide Google service account key.
       resources:
         requests: { cpu: 50m, memory: 64Mi }
         limits:   { cpu: 200m, memory: 256Mi }
@@ -225,12 +187,6 @@ databases:
           largeResultsDataSetId: _bqodbc_temp_tables
           largeResultsTempTableExpirationTime: "3600000"
         # Workload Identity (keyless) connection:
-        # - name: gbq-tenant1
-        #   projectId: gbq-tenant1
-        #   sqlDialect: 1
-        #   OAuthMechanism: 3
-        #   credentialsType: workloadIdentity
-        #   allowLargeResults: 0
 
     # Snowflake
     snowflake:
@@ -247,22 +203,16 @@ databases:
       keys:
         - keyName: my-snowflake-rsakey.p8
           secretName: snowflake-rsa-private-key
-      # Multi-tenant example:
-      # keys:
-      #   - keyName: tenant1-private-key.p8
-      #     secretName: snowflake-tenant1-key
-      #   - keyName: tenant2-private-key.p8
-      #     secretName: snowflake-tenant2-key
 
 
 # ============================================================
 # Cloud Identity
 # ============================================================
 # Pod-to-cloud authentication. Required for sdk and csi secrets modes.
-# The authentication mechanism is derived from global.deployment.platform:
-#   azure  -> Azure Workload Identity (ServiceAccount annotation + pod label)
-#   google -> GCP Workload Identity (ServiceAccount annotation)
-#   amazon -> IRSA (ServiceAccount annotation + env vars)
+# The authentication mechanism follows global.deployment.platform:
+#   azure  -> Azure Workload Identity
+#   google -> GCP Workload Identity
+#   amazon -> IRSA
 # ============================================================
 cloudIdentity:
   enabled: false
@@ -314,6 +264,12 @@ cloudIdentity:
 secretsManagement:
   # kubernetes | sdk | csi
   provider: kubernetes
+  # Optional RPI secrets. With kubernetes or csi, set to true and add the Secret key. With sdk, add the vault entry
+  # Cluster key for stored secrets, on every RPI service. Secret key RPI_Cluster_Encryption_Key, vault Security--ClusterEncryptionKey
+  clusterEncryptionKey: false
+  # rpiwebapi OAuth client secret, on the Interaction API and Integration API. Secret key RPI_WebApi_Client_Secret,
+  # vault Authentication--RPIAuthentication--RpiWebApiClientSecret
+  rpiWebApiClientSecret: false
   # --------------------------------------------------------
   # Kubernetes secrets (provider: kubernetes)
   # --------------------------------------------------------
@@ -326,13 +282,9 @@ secretsManagement:
   # SDK - App reads from cloud vault directly (provider: sdk)
   # --------------------------------------------------------
   sdk:
-    # Cloud-vault behavior in SDK mode. Both are overridable on any cloud:
-    #   useForAppSettings - read app settings (incl. the database connection)
-    #     from the vault. Default true; keep true in SDK mode.
-    #   useForConfigPasswords - store RPI config passwords in the vault.
-    #     Default true on azure/amazon; false on google (Google Secret Manager
-    #     rejects empty secret values, so an unset credential fails
-    #     provisioning) - on google they are kept in the operational database.
+    # useForAppSettings: read app settings, including the database connection, from the vault.
+    # useForConfigPasswords: store RPI config passwords in the vault. Default true on azure and
+    #   amazon, false on google, where they are kept in the operational database.
     azure:
       vaultUri: https://myvault.vault.azure.net/
       configurationReloadIntervalSeconds: 30
@@ -341,18 +293,11 @@ secretsManagement:
       secretTagKey: ""
   # --------------------------------------------------------
   # CSI - CSI driver syncs vault to K8s Secret (provider: csi)
-  # Pods consume secrets via secretKeyRef (same as kubernetes mode)
   # --------------------------------------------------------
   csi:
     # The K8s secret name created by the CSI driver
     secretName: redpoint-rpi-secrets
-    # How the CSI sync is triggered. Options:
-    #   none          - use dedicated validation pods (default)
-    #   deploymentapi - mount CSI volume on the Deployment API pod to trigger sync
-    # When set to deploymentapi, the Deployment API pod mounts the CSI volume on
-    # startup, which triggers the CSI driver to sync secrets from the vault into
-    # the K8s Secret. No validation pods needed. All other service pods read from
-    # the K8s Secret as usual.
+    # Pod that mounts the SecretProviderClass: none (validation pods) | deploymentapi
     syncService: none
     # SecretProviderClass definitions
     secretProviderClasses:
@@ -404,27 +349,6 @@ secretsManagement:
       objects:
         - objectName: "V7-ConnectionString-Operations"
           objectType: secret
-    # ----------------------------------------------------
-    # Example: AWS Secrets Manager with jmesPath extraction
-    # ----------------------------------------------------
-    # - name: redpoint-secret-class
-    #   provider: aws
-    #   objectsContent: |
-    #     - objectName: "arn:aws:secretsmanager:us-east-1:123456789:secret/rpi-db-creds"
-    #       objectType: secretsmanager
-    #       jmesPath:
-    #         - path: username
-    #           objectAlias: db_username
-    #         - path: password
-    #           objectAlias: db_password
-    #   secretObjects:
-    #     - secretName: redpoint-rpi-secrets
-    #       type: Opaque
-    #       data:
-    #         - key: db_username
-    #           objectName: db_username
-    #         - key: db_password
-    #           objectName: db_password
 
 # ==========================
 # Storage
@@ -443,20 +367,7 @@ storage:
     reclaimPolicy: Delete       # Delete | Retain
     volumeBindingMode: Immediate
     mountOptions: []
-    # mountOptions:
-    #   - iam
     parameters: {}
-    # Example: AWS EFS
-    # parameters:
-    #   provisioningMode: efs-ap
-    #   fileSystemId: fs-0123456789abcdef0
-    #   directoryPerms: "755"
-    #   uid: "7777"
-    #   gid: "7777"
-    #   basePath: /rpi
-    #   subPathPattern: shared-data
-    #   ensureUniqueDirectory: "false"
-    #   reuseAccessPoint: "true"
 
   persistentVolumeClaims:
     FileOutputDirectory:
@@ -475,31 +386,9 @@ storage:
   # Dynamic PVCs (no PV needed - the CSI driver auto-provisions storage)
   # Use with a StorageClass that supports dynamic provisioning (e.g., EFS with efs-ap mode).
   dynamicPVCs: []
-  # dynamicPVCs:
-  #   - claimName: rpi-claim
-  #     storageClassName: redpoint-rpi
-  #     accessModes: [ReadWriteMany]
-  #     storage: 5Gi
 
   # Create PV + PVC pairs (for CSI-backed storage with static provisioning)
   persistentVolumes: []
-  # persistentVolumes:
-  #   - name: rpi-blob-storage
-  #     capacity: 100Gi
-  #     accessModes: [ReadWriteMany]
-  #     storageClassName: blob-fuse
-  #     reclaimPolicy: Retain
-  #     mountOptions:
-  #       - -o allow_other
-  #       - --file-cache-timeout-in-seconds=120
-  #     csi:
-  #       driver: blob.csi.azure.com
-  #       volumeHandle: unique-volume-handle
-  #       volumeAttributes:
-  #         containerName: rpi-data
-  #         storageAccount: mystorageaccount
-  #     pvc:
-  #       claimName: rpi-blob-pvc
 
 # ==========================
 # Realtime API
@@ -513,9 +402,6 @@ realtimeapi:
   # specific Realtime API base address; clients not listed use the
   # cluster-wide address.
   clientAddressOverrides: []
-  # clientAddressOverrides:
-  #   - clientId: 00000000-0000-0000-0000-000000000000
-  #     address: https://realtime-eu.example.com
   authentication:
     # Supported: basic, oauth
     type: basic
@@ -528,23 +414,16 @@ realtimeapi:
       accessTokenLifetimeSeconds: 360
       refreshTokenLifetimeSeconds: 360
   CORSOrigins: ["*"]
-  # Realtime server visitor cookie (defaults shown; uncomment to override).
-  # RealtimeServerCookieDomain is optional: unset leaves the cookie host-only.
-  # RealtimeServerCookieEnabled: false
-  # RealtimeServerCookieName: rg-visitor
-  # RealtimeServerCookieExpires: 60
-  # RealtimeServerCookieHttpOnly: false
-  # RealtimeServerCookieDomain: ".example.com"
+  # Realtime server visitor cookie. RealtimeServerCookieDomain is optional:
+  # unset leaves the cookie host-only.
   # Number of days to persist web events. Override as needed.
   EventDaysToPersistOverride: 365
 
   # Geolocation settings for real-time weather / location enrichment.
-  # Disabled by default. When enabled, the settings below are applied AND the
-  # provider APIKey becomes required: supply it via the shared RPI Secret key
-  # `RealtimeAPI_Geolocation_APIKey` (kubernetes/csi) or the cloud vault (sdk).
-  # Enabling the feature without that key makes the Realtime API pod fail fast
-  # (by design). To use your own provider instead of native Azure, author a
-  # plugin and set pluginAssembly / pluginType / pluginSettings (and the ipLookup
+  # When enabled, the provider APIKey is required: supply it via the shared RPI
+  # Secret key `RealtimeAPI_Geolocation_APIKey` (kubernetes/csi) or the cloud
+  # vault (sdk). To use a provider other than native Azure, author a plugin and
+  # set pluginAssembly / pluginType / pluginSettings (and the ipLookup
   # equivalents).
   geolocation:
     enabled: false
@@ -556,10 +435,7 @@ realtimeapi:
     # Custom geolocation provider plugin (leave blank to use the native provider)
     pluginAssembly: ""
     pluginType: ""
-    # Plugin settings as a list of key/value pairs, e.g.:
-    #   pluginSettings:
-    #     - key: Endpoint
-    #       value: "https://..."
+    # Plugin settings as a list of key/value pairs.
     pluginSettings: []
     # Optional IP-address-based geolocation lookup
     ipLookup:
@@ -604,11 +480,7 @@ realtimeapi:
       # Authentication mechanism for MongoDB Atlas.
       #   default  - username/password in the connection string
       #   iamRole  - AWS IAM via MONGODB-AWS (passwordless auth on Amazon EKS)
-      #             Requires roleArn below. The chart adds the eks.amazonaws.com/role-arn
-      #             annotation to the Realtime API's ServiceAccount and injects AWS env vars
-      #             (AWS_STS_REGIONAL_ENDPOINTS, AWS_DEFAULT_REGION) into the pod.
-      #             The EKS Pod Identity Agent injects container credentials automatically.
-      #             The MongoDB driver authenticates using the pod's IAM role.
+      #             Requires roleArn below.
       #             Prerequisites:
       #               1. Add the IAM role ARN as a database user in Atlas (Database Access → AWS IAM)
       #               2. The IAM role needs a trust policy for your EKS cluster's OIDC provider
@@ -635,7 +507,6 @@ realtimeapi:
       formQueuePath: RPIWebFormSubmission
       eventsQueuePath: RPIWebEvents
       cacheOutputQueuePath: RPIWebCacheData
-      recommendationsQueuePath: RPIWebRecommendations
       listenerQueuePath: RPIQueueListener
       callbackServiceQueuePath: RPICallbackApiQueue
     amazonsqs:
@@ -655,6 +526,9 @@ realtimeapi:
       # internal: chart-managed RabbitMQ | external: BYO RabbitMQ
       # rabbitmqSettings.username defaults to the release namespace; set to override.
       type: internal
+      # rabbitmqSettings:
+      #   # Mount an existing PVC instead of a chart-created volume claim.
+      #   existingClaim: <rabbitmq-pvc>
     amazonmsk:
       bootstrapServers: <my-server1.c2.kafka.us-east-1.amazonaws.com:9198>
 
@@ -698,7 +572,7 @@ callbackapi:
   # Enable multitenancy for per-client instances
   multitenancy:
     enabled: false
-  # Per-tenant instances rendered when multitenancy is enabled. Every instance uses callbackapi.replicas.
+  # Per-tenant instances, used when multitenancy is enabled. Every instance uses callbackapi.replicas.
   instances:
     - name: "tenant1"
   #  - name: "client2"
@@ -711,7 +585,6 @@ callbackapi:
 executionservice:
   enabled: true
   replicas: 1
-  enableRPIAuthentication: true
   # Internal cache for execution state
   internalCache:
     enabled: true
@@ -736,10 +609,11 @@ executionservice:
     enabled: false
     address: ""
     username: ""
-  logging:
-    # New Relic log forwarding. ApiKey: shared Secret key NewRelic_ApiKey
-    newRelic:
+  plugins:
+    # Save Google Ads Customer Match data files to the file output directory. Requires storage.persistentVolumeClaims.FileOutputDirectory.enabled.
+    googleAds:
       enabled: false
+  logging:
     # Loggly log forwarding. ApiKey: shared Secret key Loggly_ApiKey
     loggly:
       enabled: false
@@ -754,14 +628,10 @@ executionservice:
 interactionapi:
   enabled: true
   replicas: 1
-  # App-level HTTP-to-HTTPS redirection. false (default) keeps the existing
-  # behavior; the redirect is also skipped when the in-cluster auth metadata
-  # host is set. Set true to disable the redirect explicitly.
+  # Disable app-level HTTP-to-HTTPS redirection.
   disableHttpRedirect: false
   enableRPIAuthentication: true
-  # Native-auth password policy, enforced when users are created or change
-  # their password. The Interaction API is the identity provider; the policy
-  # also applies on the Integration API (both share one user store).
+  # Native-auth password policy, deployment-wide.
   passwordPolicy:
     requiredLength: 6
     requiredUniqueChars: 1
@@ -769,15 +639,19 @@ interactionapi:
     requireNonAlphanumeric: true
     requireLowercase: true
     requireUppercase: true
-  # Account lockout after repeated failed sign-in attempts. Optional: when a
-  # key is unset the application default applies. lockoutTimeSpan is a .NET
-  # TimeSpan, e.g. "00:05:00" for five minutes.
+  # Account lockout after repeated failed sign-in attempts. lockoutTimeSpan is hh:mm:ss.
   accountLockout: {}
     # maxFailedAccessAttempts: 5
     # lockoutTimeSpan: "00:05:00"
   # Native-auth token lifetimes (seconds)
   accessTokenLifetimeSeconds: 3600
   refreshTokenLifetimeSeconds: 36000
+  # MCP client sign-in through the Interaction API.
+  mcpAuthorization:
+    # MCP server URLs tokens are issued for, for example https://mcp.example.com/mcp.
+    resources: []
+    # Redirect URIs of hosted MCP clients. Loopback redirects are always allowed.
+    redirectUris: []
   # RPI Client map control. ApplicationId: shared Secret key MapControl_ApplicationId
   mapControl:
     enabled: false
@@ -800,9 +674,6 @@ interactionapi:
     address: ""
     username: ""
   logging:
-    # New Relic log forwarding. ApiKey: shared Secret key NewRelic_ApiKey
-    newRelic:
-      enabled: false
     # Loggly log forwarding. ApiKey: shared Secret key Loggly_ApiKey
     loggly:
       enabled: false
@@ -816,6 +687,11 @@ integrationapi:
   enabled: true
   replicas: 1
   enableRPIAuthentication: true
+  # Smart Activation services sign in to the Integration API with the OAuth client oauthClientId. Secret key: RPI_IntegrationAPI_OAuth_ClientSecret
+  # With the rpiwebapi client and secretsManagement.rpiWebApiClientSecret, it must hold the same value as RPI_WebApi_Client_Secret.
+  enableOAuth: false
+  # Integration API OAuth client the Smart Activation services sign in with when enableOAuth is true.
+  oauthClientId: rpiwebapi
   # Service account used by Smart Activation (required if enabled). Password: shared Secret key CDP_Integration_Password
   username: admin@noemail.com
   autoscaling:
@@ -827,7 +703,6 @@ integrationapi:
 nodemanager:
   enabled: true
   replicas: 1
-  enableRPIAuthentication: true
   # Optional external integrations. Disabled by default; enable and populate
   # the paired Secret key (see secrets-management.md) to activate.
   # Azure Web PubSub. ConnectionString: shared Secret key PubSub_ConnectionString
@@ -842,9 +717,6 @@ nodemanager:
     address: ""
     username: ""
   logging:
-    # New Relic log forwarding. ApiKey: shared Secret key NewRelic_ApiKey
-    newRelic:
-      enabled: false
     # Loggly log forwarding. ApiKey: shared Secret key Loggly_ApiKey
     loggly:
       enabled: false
@@ -858,19 +730,15 @@ deploymentapi:
   enabled: true
   replicas: 1
   # Use external (Keycloak) user management for the Deployment API's install-time
-  # user lookups. Off by default (native). When true, the chart emits the
-  # ClusterEnvironment.UserManagement + Keycloak settings (ClientSecret from the
-  # shared Secret key CDP_Keycloak_Client_Secret).
+  # user lookups. Off by default (native). When true, the Keycloak settings apply
+  # and the client secret is read from the shared Secret key
+  # CDP_Keycloak_Client_Secret.
   useExternalUserManagement: false
   # OIDC authentication for the Deployment API endpoints. Disabled by default.
   # When enabled, all four values below are required (the render fails if any
   # is missing); there are no defaults.
   authentication:
     enabled: false
-    # issuer: https://login.example.com/realms/rpi
-    # hostAddress: https://deployment.example.com
-    # audience: rpi-deploymentapi
-    # clientId: rpi-deploymentapi
   # Use exported tenant template files for new tenant creation
   templateTenant:
     useTemplateFiles: false
@@ -894,12 +762,14 @@ queuereader:
     rabbitmqSettings:
       # username defaults to the release namespace; set to override.
       username: ""
-  # Redis that coordinates work across Queue Reader replicas (distributed locks,
-  # partition offsets, deduplication) when realtimeConfiguration.isDistributed is
-  # true. The Queue Reader does not use InternalCache state persistence.
+      # Mount an existing PVC instead of a chart-created volume claim.
+      # existingClaim: <rabbitmq-pvc>
+  # Chart-managed Redis, used when realtimeConfiguration.isDistributed is true.
   internalCache:
     redisSettings:
       replicas: 1
+      # Mount an existing PVC instead of a chart-created volume claim.
+      # existingClaim: <redis-pvc>
   errorQueuePath: listenerQueueError
   nonActiveQueuePath: listenerQueueNonActive
   # Optional external integrations. Disabled by default; enable and populate
@@ -911,9 +781,6 @@ queuereader:
     azureSettings:
       endpoint: ""
   logging:
-    # New Relic log forwarding. ApiKey: shared Secret key NewRelic_ApiKey
-    newRelic:
-      enabled: false
     # Loggly log forwarding. ApiKey: shared Secret key Loggly_ApiKey
     loggly:
       enabled: false
@@ -925,11 +792,11 @@ queuereader:
 # ==========================
 rebrandly:
   enabled: false
-  # ApiKey: shared Secret key Rebrandly_ApiKey
+  # API key: shared Secret key Rebrandly_ApiKey, or vault secret Rebrandly--ApiKey with sdk secrets.
   redisSettings:
-    # internal: chart-managed Redis | external: BYO Redis. For external, populate
-    # the shared Secret key Rebrandly_Redis_Password (sdk mode resolves it from
-    # the vault); useAzureCredentials=true uses Azure identity instead.
+    # internal: chart-managed Redis | external: your own Redis. For external, populate
+    # the shared Secret key Rebrandly_Redis_Password, or set useAzureCredentials=true
+    # to sign in with Azure identity. With sdk secrets, external Redis requires useAzureCredentials.
     type: internal
     # External Redis endpoint (if type=external)
     hostname: rpi-rebrandly-cache
@@ -1007,6 +874,123 @@ twiliomessaging:
       outputLinkClickQueueUrl: ""
       outputInboundMessageQueueUrl: ""
 
+# ==========================
+# LuxSci (opt-in)
+# ==========================
+# Email through LuxSci. Requires PostgreSQL, an SFTP endpoint and a messaging transport.
+luxsci:
+  enabled: false
+  replicas: 1
+  # Messaging transport: azureeventhubs | amazonsqs | googlepubsub
+  messaging:
+    provider: azureeventhubs
+  # PostgreSQL. Password: shared Secret key LuxSci_Postgres_Password. Under sdk the pod's cloud identity is used.
+  postgres:
+    # Use the operational PostgreSQL server. Must be false for SQL Server or sdk.
+    reuseOperational: true
+    database: luxsci
+    sslMode: Require
+    # Required when reuseOperational=false:
+    # host: my-postgres-host
+    # username: luxsci_app
+  # LuxSci API integration. Secrets: shared Secret keys LuxSci_Integration_ApiToken
+  # and LuxSci_Integration_SecretKey.
+  integration:
+    host: ""
+  # LuxSci users this deployment sends as. Each password is the shared Secret key
+  # LuxSci_User_<uid>_Password. Never change a uid after go-live.
+  users: []
+  # - username: sender@example.com
+  #   uid: "123456"
+  # SFTP endpoint LuxSci uploads reports to, reachable by LuxSci on port 22.
+  # Passwords: shared Secret keys LuxSci_Sftp_Upload_Password and LuxSci_Sftp_Access_Password.
+  sftp:
+    host: ""
+    uploadUsername: ""
+    accessUsername: ""
+  # Report collection.
+  reportIngest:
+    # How many hours back a missing report window is still requested. Older windows are skipped
+    # and their results never reach RPI.
+    catchUpHours: 6
+    # Report streams: the minutes each requested report covers (slotMinutes), and how often missing
+    # reports are requested (cycleMinutes). fbl is the feedback loop (complaints).
+    streams:
+      delivery:
+        slotMinutes: 5
+        cycleMinutes: 5
+      opens:
+        slotMinutes: 5
+        cycleMinutes: 5
+      clicks:
+        slotMinutes: 5
+        cycleMinutes: 5
+      fbl:
+        slotMinutes: 30
+        cycleMinutes: 15
+      suppression:
+        slotMinutes: 60
+        cycleMinutes: 30
+  # Event Hubs (messaging.provider=azureeventhubs). Names must match the provisioned entities.
+  eventHubs:
+    fullyQualifiedNamespace: ""
+    inputHub:
+      name: luxsci-input
+      consumerGroup: luxsci-input-send
+    outputHub:
+      name: luxsci-output
+    checkpointing:
+      blobServiceUri: ""
+      blobContainerName: luxsci-checkpoints
+  # SQS/SNS (messaging.provider=amazonsqs; auth via AWS IRSA / Pod Identity)
+  sqs:
+    region: us-east-1
+    inputQueueUrl: ""
+    outputTopicArn: ""
+  # Pub/Sub (messaging.provider=googlepubsub; auth via GCP Workload Identity)
+  pubsub:
+    projectId: ""
+  # RPI's own LuxSci resources. Names must match the provisioned entities.
+  luxsciPlugin:
+    # RPI queues (messaging.provider=amazonsqs), each subscribed to the output topic. All five are required.
+    sqs:
+      outputSendResultQueueUrl: ""
+      outputDeliveryQueueUrl: ""
+      outputEngagementQueueUrl: ""
+      outputDispositionQueueUrl: ""
+      outputSuppressionQueueUrl: ""
+
+# ==========================
+# Runtime tracing (opt-in)
+# ==========================
+observability:
+  # The RPI services restart when this changes.
+  telemetry:
+    enabled: false
+    # OTLP HTTP collector the services send traces and request metrics to. Required when enabled.
+    endpoint: ""
+    # Fraction of traces kept at the source, 0 to 1. At 1 every span is kept.
+    samplingRatio: 0.1
+    # Services whose images are Alpine based.
+    muslServices:
+      - integrationapi
+      - callbackapi
+      - deploymentapi
+    # Instrumentation image, matched to the services' OpenTelemetry SDK. To mirror it, set the full URI by digest.
+    instrumentation:
+      image: ghcr.io/open-telemetry/opentelemetry-operator/autoinstrumentation-dotnet:1.15.0@sha256:93bd2314f6407d00f462fcd4220211ecfecb31d09a8b46a979dbdb287a8eee66
+      resources:
+        requests:
+          cpu: 10m
+          memory: 32Mi
+        limits:
+          cpu: 200m
+          memory: 128Mi
+    # Services that also send their logs, each with its trace and span ids, to the collector in endpoint.
+    # Named as in this file, for example executionservice. Empty sends no logs.
+    logs:
+      services: []
+
 diagnosticsMode:
   copytoAzureBlob:
     enabled: false
@@ -1042,8 +1026,13 @@ MicrosoftEntraID:
 OpenIdProviders:
   enabled: false
   # Supported: keycloak, Okta
-  name: Keycloak
+  name: keycloak
+  # Okta: the authorization server's issuer. Keycloak: the Keycloak base address, without the realm.
+  # With smartActivation.enabled, RPI uses the Smart Activation Keycloak: the realm address, and realm, clientID,
+  # audience and userLookup do not apply
   authorizationHost: https://login.microsoftonline.com/00000000-0000-0000-0000-000000000000/v2.0
+  # Keycloak realm
+  realm: redpoint-mercury
   clientID: 00000000-0000-0000-0000-000000000000
   audience: api://00000000-0000-0000-0000-000000000000
   redirectURL: https://rpi-interactionapi.example.com
@@ -1056,6 +1045,10 @@ OpenIdProviders:
   supportsUserManagement: false
   # Act as the matching RPI user when the provider manages its own users (supportsUserManagement: true)
   matchNativeUsers: false
+  # Keycloak: let RPI look up users in the realm through userLookupClientID. Secret key CDP_Keycloak_Client_Secret,
+  # vault RPI--UserManagement--Keycloak--ClientSecret
+  userLookup: false
+  userLookupClientID: rpi-service
 
 # ==========================
 # SMTP Settings
@@ -1068,6 +1061,12 @@ SMTPSettings:
   EnableSSL: true
   UseCredentials: true
   SMTP_Username: your_smtp_server_username
+  # Seconds to wait for the SMTP server before a send is abandoned.
+  SMTP_TimeoutSeconds: 100
+  # Seconds an alert email is retried after a transient SMTP failure. 0 disables retry.
+  SMTP_SendRetryWindowSeconds: 30
+  # Days an undelivered alert notification stays eligible for redelivery.
+  SMTP_NotificationRetentionDays: 1
   # SMTP_Password is stored in the K8s Secret, not here.
   # See Required Secret Keys in secrets-management.md: SMTP_Password
 
@@ -1080,13 +1079,10 @@ ingress:
     enabled: false
   mode: public                            # public | private
   certificateSource: kubernetes           # kubernetes | acm
-  # TLS entries (rendered when certificateSource=kubernetes)
+  # TLS entries. Applies when certificateSource=kubernetes
   # Add entries with explicit hosts lists for multi-cert setups
   tls:
     - secretName: ingress-tls
-    # - secretName: certsecrets             # additional cert for FQDN hosts
-    #   hosts:
-    #     - mpulse.example.com
   domain: example.com
   subnetName: <my-ingress-vpc-subnet-name>  # required if mode=private
   certificateArn: your_acm_certificate_arn  # required if certificateSource=acm
@@ -1105,6 +1101,7 @@ ingress:
     rabbitmqconsole: rpi-rabbitmq-console
     smartactivation: rpi-smartActivation
     twiliomessaging: rpi-twiliomessaging        # only used when twiliomessaging.enabled=true
+    mcpserver: rpi-mcpserver
 
 # ==========================
 # Network Policy
@@ -1122,53 +1119,13 @@ serviceMesh:
   # Pod annotations added to all RPI deployments when service mesh is enabled.
   # Defaults: inject=enabled, skip-outbound-ports=443, proxy-outbound-connect-timeout=240000ms
   # Override or add annotations here; these merge with (and override) the defaults.
-  # To disable injection for a specific service, set podAnnotations on that service:
-  #   deploymentapi:
-  #     podAnnotations:
-  #       linkerd.io/inject: disabled
+  # To disable injection for one service, set podAnnotations on that service.
   podAnnotations: {}
-  # podAnnotations:
-  #   linkerd.io/inject: enabled
-  #   config.linkerd.io/skip-outbound-ports: "443,587"
-  #   config.linkerd.io/proxy-outbound-connect-timeout: "300000ms"
-  #   config.linkerd.io/proxy-cpu-request: "100m"
   # Shared defaults for all servers. Per-server values override these.
   serverDefaults: {}
-  # serverDefaults:
-  #   port: 8080
-  #   proxyProtocol: HTTP/1
-  #   allowUnauthenticated: true
-  #   networks:
-  #     - cidr: 10.0.0.0/8
-  #
   # L7 traffic policy per service.
-  # podSelector is auto-derived from the name if not set (e.g., name "aks-rpi-realtimeapi"
-  # produces podSelector app.kubernetes.io/name: rpi-realtimeapi).
   # Per-server values override serverDefaults.
   servers: []
-  # Minimal example (using serverDefaults for shared settings):
-  # servers:
-  #   - name: aks-rpi-interactionapi
-  #   - name: aks-rpi-executionservice
-  #     allowUnauthenticated: false
-  #   - name: aks-rpi-nodemanager
-  #     allowUnauthenticated: false
-  #   - name: aks-rpi-realtimeapi
-  #   - name: aks-rpi-callbackapi
-  #   - name: aks-rpi-integrationapi
-  #   - name: aks-rpi-deploymentapi
-  #   - name: aks-rpi-queuereader
-  #
-  # Full example (explicit per-server settings):
-  # servers:
-  #   - name: aks-rpi-realtimeapi
-  #     podSelector:
-  #       app.kubernetes.io/name: rpi-realtimeapi
-  #     port: 8080
-  #     proxyProtocol: HTTP/1
-  #     allowUnauthenticated: true
-  #     networks:
-  #       - cidr: 10.0.0.0/8
 
 # ==========================
 # Node Scheduling
@@ -1197,32 +1154,9 @@ nodeProvisioning:
     nodePool:
       name: redpoint-nodepool
       labels: {}
-      # labels:
-      #   workload: redpoint-api
       taints: []
-      # taints:
-      #   - key: workload
-      #     value: redpoint-api
-      #     effect: NoSchedule
       startupTaints: []
-      # startupTaints:
-      #   - key: efs.csi.aws.com/agent-not-ready
-      #     value: "true"
-      #     effect: NoSchedule
       requirements: []
-      # requirements:
-      #   - key: karpenter.k8s.aws/instance-family
-      #     operator: In
-      #     values: ["m7i"]
-      #   - key: karpenter.k8s.aws/instance-size
-      #     operator: In
-      #     values: ["4xlarge"]
-      #   - key: kubernetes.io/arch
-      #     operator: In
-      #     values: ["amd64"]
-      #   - key: karpenter.sh/capacity-type
-      #     operator: In
-      #     values: ["on-demand"]
       expireAfter: 360h
       nodeClassRef:
         group: karpenter.k8s.aws
@@ -1240,28 +1174,42 @@ nodeProvisioning:
 # Redpoint AI
 # ==========================
 redpointAI:
-  enabled: false
   # Sensitive values (ApiKey, SearchKey, ConnectionString) are stored in the K8s Secret,
   # not here. See Required Secret Keys in secrets-management.md:
   #   RPI_NLP_API_KEY, RPI_NLP_SEARCH_KEY, RPI_NLP_MODEL_CONNECTION_STRING
-  naturalLanguage:
+
+  # Model settings shared by every capability below.
+  model:
     ApiBase: https://example.openai.azure.com/
     ApiVersion: 2023-07-01-preview
     ChatGptEngine: gpt-5.2
+
+  # Natural-language rule building.
+  nlp:
+    enabled: false
     ChatGptTemp: 0.5
-  cognitiveSearch:
-    # RPI creates and uses the vector-search profile + config dynamically
-    # when it generates the index (SQL Database Definition > Update AI
-    # Model); no client-facing setting is required for them.
-    SearchEndpoint: https://example.search.windows.net
-  modelStorage:
-    EmbeddingsModel: text-embedding-ada-002
-    ModelDimensions: 1536
-    ContainerName: my_blob_container_name
-    BlobFolder: my_blob_container_folder_name
-  logging:
-    # Verbose NLP request/response tracing for diagnostics. Off by default.
-    enableTrace: false
+    cognitiveSearch:
+      SearchEndpoint: https://example.search.windows.net
+    modelStorage:
+      EmbeddingsModel: text-embedding-ada-002
+      ModelDimensions: 1536
+      ContainerName: my_blob_container_name
+      BlobFolder: my_blob_container_folder_name
+    logging:
+      # Verbose NLP request/response tracing for diagnostics. Off by default.
+      enableTrace: false
+
+  # RPI MCP Server.
+  mcp:
+    enabled: false
+    # RPI tenant GUID. Required when enabled.
+    defaultClientId: ""
+    auth:
+      # Application (client) ID of the rpi-mcp app registration. Required when MicrosoftEntraID.enabled. Its credential is an AKS federated credential under secretsManagement.provider sdk, otherwise the Secret key RPI_MCP_Entra_Client_Secret.
+      entraAppId: ""
+    writeTools:
+      # Offer the audience and selection rule authoring tools.
+      enabled: false
 
 # ==========================
 # Smart Activation
@@ -1283,22 +1231,19 @@ authservice:
 # Keycloak (Smart Activation)
 keycloak:
   replicas: 1
-  hostname: keycloak
   username: admin@noemail.com
+  # Keycloak database, on the operational database server. Keycloak signs in
+  # with the operational login (Operations_Database_Server_Username / _Password).
   database_name: keycloak
-  realm_name: redpoint-mercury
 
 # Init Service (Smart Activation)
 initservice:
   replicas: 1
+  sso_enabled: true
   database:
     operational:
       name: smart_activation_db
       # Connection string: shared Secret key CDP_Mongo_ConnectionString
-
-# Message Queue (Smart Activation)
-messageq:
-  username: redpointrpi
 
 # Maintenance Service (Smart Activation)
 maintenanceservice:
@@ -1324,9 +1269,6 @@ cdpcache:
 # ==========================
 # Custom Labels and Annotations
 # ==========================
-# customLabels:
-#   environment: "prod"
-#   team: "marketing"
 customLabels: {}
 
 # Pod-only labels (applied to pod template only, not Deployment metadata).
